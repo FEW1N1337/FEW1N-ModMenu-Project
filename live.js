@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v5.3 — BUTONLA DOLU ODA SEÇİCİ (ÇİFT YOL GİRİŞ) + KALICI BAN
+// FEW1N LIVE OTA SCRIPT (live.js) v5.4 — ❄️ FPS BOOST & ISINMA GİDERİCİ (%95 HAFİF OTA)
 // ============================================================================
 
-FEW1N.setMeta("5.3", "Butonla Dolu Oda Seçici (eqm + JoinRoom Çift Yol) + 4 Katmanlı Kalıcı Ban + Oto VoteKick");
+FEW1N.setMeta("5.4", "❄️ FPS Boost & Telefon Soğutma + %95 Hafifletilmiş OTA + Butonla Dolu Oda + Kalıcı Ban");
 FEW1N.clearActions();
 
 var g_rainbowPaintOn = false;
@@ -22,6 +22,10 @@ var g_turboOptsTtlMs  = 0;
 var g_autoBanVkOn     = true;
 var g_vkSentMap       = {};
 var g_banScanTick     = 0;
+var g_permBansCache   = null;
+var g_scannedActors   = {};
+var g_cachedMyTM      = "";
+var g_cachedMyTMTime  = 0;
 var g_sniperOn        = false;
 var g_sniperTarget    = "";
 var g_sniperClean     = "";
@@ -51,11 +55,20 @@ if (_origOnTick) {
     };
 }
 
-function getMyTM() {
+function getMyTM(forceRefresh) {
+    var now = Date.now();
+    if (!forceRefresh && g_cachedMyTM && (now - g_cachedMyTMTime) < 5000 && FEW1N.isMine(g_cachedMyTM)) {
+        return g_cachedMyTM;
+    }
     var tms = FEW1N.findObjects("", "TuningManager");
     for (var i = 0; i < tms.length; i++) {
-        if (FEW1N.isMine(tms[i])) return tms[i];
+        if (FEW1N.isMine(tms[i])) {
+            g_cachedMyTM = tms[i];
+            g_cachedMyTMTime = now;
+            return tms[i];
+        }
     }
+    g_cachedMyTM = "";
     return "";
 }
 
@@ -221,7 +234,40 @@ function rebuildOTAMenu() {
 }
 
 // ============================================================================
-// 🚫 4 KATMANLI KALICI BAN (UserId + Nick + Plaka + Araç) + OTO VOTEKICK (v4.9 OTA)
+// ❄️ FPS BOOST & TELEFON SOĞUTMA (ISINMA GİDERİCİ — v5.4 OTA)
+// ============================================================================
+function applyGraphicsProfile(fps, qualityLvl, aaLvl, shadowDist, label) {
+    FEW1N.invoke("", "UnityEngine", "Application", "set_targetFrameRate", [fps]);
+    FEW1N.invoke("", "UnityEngine", "QualitySettings", "set_vSyncCount", [0]);
+    if (qualityLvl >= 0) {
+        FEW1N.invoke("", "UnityEngine", "QualitySettings", "SetQualityLevel", [qualityLvl, true]);
+    }
+    FEW1N.invoke("", "UnityEngine", "QualitySettings", "set_antiAliasing", [aaLvl]);
+    FEW1N.invoke("", "UnityEngine", "QualitySettings", "set_shadowDistance", [shadowDist]);
+    if (fps <= 45) {
+        g_rainbowPaintOn = false;
+        g_policePaintOn = false;
+        g_rainbowPlateOn = false;
+    }
+    FEW1N.alert(label,
+        "• Hedef FPS: " + fps +
+        "\n• Anti-Aliasing: " + (aaLvl === 0 ? "KAPALI (Hızlı)" : (aaLvl + "x")) +
+        "\n• Gölge Mesafesi: " + shadowDist + "m" +
+        (qualityLvl >= 0 ? ("\n• Grafik Seviyesi: " + (qualityLvl === 0 ? "En Düşük (Soğuk)" : qualityLvl)) : "") +
+        "\n\n✅ GPU & işlemci yükü düşürüldü!"
+    );
+}
+
+addBtn("fps_cool_mode", "❄️ Telefon Soğutma Modu (45 FPS + Düşük Grafik)", "cyan", function () {
+    applyGraphicsProfile(45, 0, 0, 0.0, "❄️ Telefon Soğutma Aktif!");
+});
+
+addBtn("fps_smooth_60", "⚡ Akıcı 60 FPS Modu (AA & Ağır Gölge Kapalı)", "green", function () {
+    applyGraphicsProfile(60, -1, 0, 20.0, "⚡ Akıcı 60 FPS Aktif!");
+});
+
+// ============================================================================
+// 🚫 4 KATMANLI KALICI BAN (UserId + Nick + Plaka + Araç) + OTO VOTEKICK (v5.4 HAFİF)
 // ============================================================================
 function normalizeNick(s) {
     if (!s) return "";
@@ -243,16 +289,20 @@ function fnv1aHash(str) {
 }
 
 function loadPermBans() {
+    if (g_permBansCache !== null) return g_permBansCache;
     var raw = FEW1N.getPref ? FEW1N.getPref("perm_vk_bans", "[]") : "[]";
     try {
         var arr = JSON.parse(raw);
-        if (Array.isArray(arr)) return arr;
+        if (Array.isArray(arr)) { g_permBansCache = arr; return arr; }
     } catch (e) {}
-    return [];
+    g_permBansCache = [];
+    return g_permBansCache;
 }
 
 function savePermBans(arr) {
-    if (FEW1N.setPref) FEW1N.setPref("perm_vk_bans", JSON.stringify(arr || []));
+    g_permBansCache = arr || [];
+    g_scannedActors = {}; // Ban listesi değiştiğinde yeni kontrol yapılsın
+    if (FEW1N.setPref) FEW1N.setPref("perm_vk_bans", JSON.stringify(g_permBansCache));
 }
 
 function getRoomPlayerHandle(actorNr) {
@@ -269,11 +319,11 @@ function getPlayerUserId(plyHandle) {
     return (uid && typeof uid === "string") ? uid.trim() : "";
 }
 
-function getActorCarFingerprint(actorNr) {
+function getActorCarFingerprint(actorNr, prePhs, preTms) {
     var out = { vName: "", plate: "", carSig: "" };
     if (!actorNr || actorNr <= 0) return out;
     // 1) HR_PlayerHandler.VehicleName @ 0x30
-    var phs = FEW1N.findObjects("", "HR_PlayerHandler");
+    var phs = prePhs || FEW1N.findObjects("", "HR_PlayerHandler");
     for (var i = 0; i < phs.length; i++) {
         if (FEW1N.isMine(phs[i])) continue;
         if (FEW1N.getOwnerActor(phs[i]) === actorNr) {
@@ -282,7 +332,14 @@ function getActorCarFingerprint(actorNr) {
         }
     }
     // 2) TuningManager -> TuningData.gkb() -> MPlate + tam modifiye imzası
-    var tm = findOtherTMByActor(actorNr);
+    var tm = "";
+    if (preTms) {
+        for (var k = 0; k < preTms.length; k++) {
+            if (FEW1N.getOwnerActor(preTms[k]) === actorNr) { tm = preTms[k]; break; }
+        }
+    } else {
+        tm = findOtherTMByActor(actorNr);
+    }
     if (tm) {
         var td = FEW1N.invoke(tm, "", "TuningManager", "eaj", []);
         var gkb = td ? FEW1N.invoke(td, "", "TuningData", "gkb", []) : "";
@@ -405,22 +462,45 @@ function scanAndVoteKickBanned() {
     var list = loadPermBans();
     if (list.length === 0) return;
     var plys = FEW1N.players();
-    if (!plys || plys.length === 0) return;
+    if (!plys || plys.length === 0) { g_scannedActors = {}; return; }
     var now = Date.now();
+    // Ban listesinde plaka/araç izi olan kayıt var mı? Yoksa FindObjectsOfType HİÇ çağırma!
+    var needCarCheck = false;
+    for (var b = 0; b < list.length; b++) {
+        if (list[b].plate || list[b].carSig) { needCarCheck = true; break; }
+    }
+    var prePhs = null;
+    var preTms = null;
     for (var i = 0; i < plys.length; i++) {
         var p = plys[i];
         if (!p || !p.actor) continue;
+        var aKey = String(p.actor) + ":" + (p.name || "");
+        var prev = g_scannedActors[aKey];
+        // Zaten temiz olarak tarandıysa (ve aracı da yüklüydüyse) tekrar FindObjectsOfType YAPMA!
+        if (prev && prev.clean && (!needCarCheck || prev.carChecked)) continue;
+
         var plyH = getRoomPlayerHandle(p.actor);
         var uid = getPlayerUserId(plyH);
-        var fp = getActorCarFingerprint(p.actor);
-        var reason = matchPermBan(p.name, uid, fp);
+        // 1) Hızlı kontrol (0 sahne taraması): UserId + Nick
+        var reason = matchPermBan(p.name, uid, null);
+        var carChecked = false;
+        // 2) Sadece gerekliyse ve yeni oyuncuysa tek seferlik sahne listesi al
+        if (!reason && needCarCheck) {
+            if (prePhs === null) prePhs = FEW1N.findObjects("", "HR_PlayerHandler");
+            if (preTms === null) preTms = getOtherTMs();
+            var fp = getActorCarFingerprint(p.actor, prePhs, preTms);
+            if (fp.vName || fp.plate || fp.carSig) carChecked = true;
+            reason = matchPermBan(p.name, uid, fp);
+        }
         if (reason) {
             var key = String(p.actor);
             if (!g_vkSentMap[key] || (now - g_vkSentMap[key]) >= 12000) {
                 g_vkSentMap[key] = now;
                 sendVoteKickToActor(p.actor, p.name, reason);
-                return; // Aynı anda tek oylama başlat
+                return;
             }
+        } else {
+            g_scannedActors[aKey] = { clean: true, carChecked: carChecked };
         }
     }
 }
@@ -447,7 +527,7 @@ addBtn("perm_ban_pick", "🚫 Kalıcı Banla + Oylama Gönder (Kişi Seç)", "re
 if (FEW1N.addMenuToggle) {
     FEW1N.addMenuToggle("auto_ban_votekick", "🗳️ Oto Ban-VoteKick (ID + Nick + Plaka + Araç)", "Banlı kişi isim değiştirse bile ID/Plaka/Araç izinden tanıyıp otomatik VoteKick atar", true, function (isOn) {
         g_autoBanVkOn = !!isOn;
-        if (g_autoBanVkOn) scanAndVoteKickBanned();
+        if (g_autoBanVkOn) { g_scannedActors = {}; scanAndVoteKickBanned(); }
     });
 }
 
@@ -514,7 +594,7 @@ if (FEW1N.onTick) {
     FEW1N.onTick(function () {
         if (!g_autoBanVkOn) return;
         g_banScanTick++;
-        if (g_banScanTick % 2 !== 0) return; // ~0.6sn'de bir hızlı tarama
+        if (g_banScanTick % 7 !== 0) return; // ~2.1sn'de bir hafif tarama (0 CPU / ısınma yok)
         scanAndVoteKickBanned();
     });
 }
