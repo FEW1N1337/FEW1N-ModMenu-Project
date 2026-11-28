@@ -1,14 +1,16 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v5.4 — ❄️ FPS BOOST & ISINMA GİDERİCİ (%95 HAFİF OTA)
+// FEW1N LIVE OTA SCRIPT (live.js) v5.5 — TEMİZ MENÜ MİMARİSİ (HER ÖZELLİK DOĞRU YERDE!)
 // ============================================================================
 
-FEW1N.setMeta("5.4", "❄️ FPS Boost & Telefon Soğutma + %95 Hafifletilmiş OTA + Butonla Dolu Oda + Kalıcı Ban");
+FEW1N.setMeta("5.5", "Temiz Menü Sıralaması (Her Özellik Doğru Sütunda, Sıfır Tekrar) + FPS Soğutma + 4 Katmanlı Ban");
 FEW1N.clearActions();
 
 var g_rainbowPaintOn = false;
 var g_rainbowPlateOn = false;
 var g_policePaintOn  = false;
 var g_keepRoomTopOn  = false;
+var g_chromeOn       = false;
+var g_darkGlassOn    = false;
 var g_tickCount = 0;
 var g_colorIdx  = 0;
 var g_roomTopTick = 0;
@@ -35,24 +37,36 @@ var g_sniperTries     = 0;
 var g_sniperMenuOpen  = false;
 var g_sniperRooms     = [];
 
-var g_regItems = [];
-var g_regTicks = [];
-var _origAddBtn = FEW1N.addMenuButton;
-var _origRegAct = FEW1N.registerAction;
-var _origAddTog = FEW1N.addMenuToggle;
-var _origOnTick = FEW1N.onTick;
+var g_regItems    = [];
+var g_regTicks    = [];
+var g_hiddenRows  = [];
+var g_renamedRows = [];
+var _origAddBtn   = FEW1N.addMenuButton;
+var _origAddBtnIn = FEW1N.addMenuButtonIn;
+var _origRegAct   = FEW1N.registerAction;
+var _origAddTog   = FEW1N.addMenuToggle;
+var _origAddTogIn = FEW1N.addMenuToggleIn;
+var _origOnTick   = FEW1N.onTick;
+var _origHideRow  = FEW1N.hideMenuRow;
+var _origRename   = FEW1N.renameMenuRow;
 
-if (_origAddTog) {
-    FEW1N.addMenuToggle = function (id, title, sub, defOn, fn) {
-        g_regItems.push({ type: "tog", id: id, title: title, sub: sub, defOn: defOn, fn: fn });
-        return _origAddTog(id, title, sub, defOn, fn);
-    };
-}
 if (_origOnTick) {
     FEW1N.onTick = function (fn) {
         g_regTicks.push(fn);
         return _origOnTick(fn);
     };
+}
+
+function hideRow(pat) {
+    if (!pat) return;
+    g_hiddenRows.push(pat);
+    if (_origHideRow) _origHideRow(pat);
+}
+
+function renameRow(pat, newTitle) {
+    if (!pat || !newTitle) return;
+    g_renamedRows.push([pat, newTitle]);
+    if (_origRename) _origRename(pat, newTitle);
 }
 
 function getMyTM(forceRefresh) {
@@ -172,20 +186,42 @@ function stealFromActor(actorNr, nick, plateOnly) {
     }
 }
 
-function rawAddBtn(id, title, color, fn) {
-    if (_origAddBtn) _origAddBtn(id, title, color, fn);
+function rawAddBtn(sec, id, title, color, fn) {
+    if (sec && _origAddBtnIn) _origAddBtnIn(sec, id, title, color, fn);
+    else if (_origAddBtn) _origAddBtn(id, title, color, fn);
     if (_origRegAct) _origRegAct(id, title, fn);
 }
 
+function rawAddTog(sec, id, title, sub, defOn, fn) {
+    if (sec && _origAddTogIn) return _origAddTogIn(sec, id, title, sub, defOn, fn);
+    if (_origAddTog) return _origAddTog(id, title, sub, defOn, fn);
+    return defOn;
+}
+
+function addBtnIn(sec, id, title, color, fn) {
+    g_regItems.push({ type: "btn", sec: sec || "", id: id, title: title, color: color, fn: fn });
+    rawAddBtn(sec || "", id, title, color, fn);
+}
+
 function addBtn(id, title, color, fn) {
-    g_regItems.push({ type: "btn", id: id, title: title, color: color, fn: fn });
-    rawAddBtn(id, title, color, fn);
+    addBtnIn("", id, title, color, fn);
+}
+
+function addTogIn(sec, id, title, sub, defOn, fn) {
+    g_regItems.push({ type: "tog", sec: sec || "", id: id, title: title, sub: sub, defOn: defOn, fn: fn });
+    return rawAddTog(sec || "", id, title, sub, defOn, fn);
 }
 
 function rebuildOTAMenu() {
     FEW1N.clearActions();
+    for (var h = 0; h < g_hiddenRows.length; h++) {
+        if (_origHideRow) _origHideRow(g_hiddenRows[h]);
+    }
+    for (var rn = 0; rn < g_renamedRows.length; rn++) {
+        if (_origRename) _origRename(g_renamedRows[rn][0], g_renamedRows[rn][1]);
+    }
     if (g_sniperOn && g_sniperTarget) {
-        rawAddBtn("sniper_stop_top", "🛑 Sniper Durdur: " + (g_sniperClean || g_sniperTarget), "red", function () {
+        rawAddBtn("", "sniper_stop_top", "🛑 Sniper Durdur: " + (g_sniperClean || g_sniperTarget), "red", function () {
             var tgt = g_sniperClean || g_sniperTarget;
             var tr = g_sniperTries;
             g_sniperOn = false;
@@ -194,11 +230,11 @@ function rebuildOTAMenu() {
         });
     }
     if (g_sniperMenuOpen) {
-        rawAddBtn("sniper_close_list", "❌ Oda Listesini Kapat", "red", function () {
+        rawAddBtn("", "sniper_close_list", "❌ Oda Listesini Kapat", "red", function () {
             g_sniperMenuOpen = false;
             rebuildOTAMenu();
         });
-        rawAddBtn("sniper_refresh_list", "🔄 Odaları Yenile (" + g_sniperRooms.length + " Oda)", "cyan", function () {
+        rawAddBtn("", "sniper_refresh_list", "🔄 Odaları Yenile (" + g_sniperRooms.length + " Oda)", "cyan", function () {
             g_sniperRooms = getLobbyRoomEntries();
             if (g_sniperRooms.length === 0) {
                 g_sniperMenuOpen = false;
@@ -211,7 +247,7 @@ function rebuildOTAMenu() {
         for (var i = 0; i < g_sniperRooms.length; i++) {
             (function (idx, r) {
                 var lbl = "🚪 " + (idx + 1) + ". " + r.clean + (r.locked ? " 🔒" : "");
-                rawAddBtn("sniper_pick_" + idx, lbl, "gold", function () {
+                rawAddBtn("", "sniper_pick_" + idx, lbl, "gold", function () {
                     g_sniperMenuOpen = false;
                     startSniperForRoom(r);
                     rebuildOTAMenu();
@@ -222,9 +258,9 @@ function rebuildOTAMenu() {
     for (var j = 0; j < g_regItems.length; j++) {
         var it = g_regItems[j];
         if (it.type === "btn") {
-            rawAddBtn(it.id, it.title, it.color, it.fn);
-        } else if (it.type === "tog" && _origAddTog) {
-            _origAddTog(it.id, it.title, it.sub, it.defOn, it.fn);
+            rawAddBtn(it.sec, it.id, it.title, it.color, it.fn);
+        } else if (it.type === "tog") {
+            rawAddTog(it.sec, it.id, it.title, it.sub, it.defOn, it.fn);
         }
     }
     for (var k = 0; k < g_regTicks.length; k++) {
@@ -234,7 +270,23 @@ function rebuildOTAMenu() {
 }
 
 // ============================================================================
-// ❄️ FPS BOOST & TELEFON SOĞUTMA (ISINMA GİDERİCİ — v5.4 OTA)
+// 🧹 v120.0 ESKİ TEKRAR SATIR TEMİZLİĞİ (v120.1'de zaten yok; v120.0'da anında gizler)
+// ============================================================================
+var kLegacyHideRows = [
+    "300 ODA AC", "Fake Oda Spam", "Surekli Mod", "Oda Ismini Ayarla",
+    "Oda Sayisi (0=sinirsiz)", "Oda Acik Kalma Suresi", "Spam Araligi",
+    "Canlı Odalara Gir", "Ban Listesi (geri geleni", "Aracı Çal/Klonla",
+    "Başkasının Plakası (SADECE SENDE)", "Özel Plaka — HERKESTE",
+    "Rastgele Plaka Al", "(#15 — Herkeste)", "(IsOpen Toggle)",
+    "(IsVisible Toggle)", "Oda Sifresi Koy / Kaldir", "Bu Odayı Büyüt",
+    "Oyun Hızı (TimeScale)", "Balata Testi:", "VoteKick Durumu",
+    "Emoji Test (0-29", "Egzoz Alev Patlatma", "Emissive Parlak Boya",
+    "Krom Aç/Kapa — HERKESTE", "Cam Koyuluğu — HERKESTE"
+];
+for (var hIdx = 0; hIdx < kLegacyHideRows.length; hIdx++) hideRow(kLegacyHideRows[hIdx]);
+
+// ============================================================================
+// ❄️ FPS BOOST & TELEFON SOĞUTMA (🎥 KAMERA, PERFORMANS & GRAFİK Sütunu)
 // ============================================================================
 function applyGraphicsProfile(fps, qualityLvl, aaLvl, shadowDist, label) {
     FEW1N.invoke("", "UnityEngine", "Application", "set_targetFrameRate", [fps]);
@@ -258,11 +310,11 @@ function applyGraphicsProfile(fps, qualityLvl, aaLvl, shadowDist, label) {
     );
 }
 
-addBtn("fps_cool_mode", "❄️ Telefon Soğutma Modu (45 FPS + Düşük Grafik)", "cyan", function () {
+addBtnIn("🎥", "fps_cool_mode", "❄️ Telefon Soğutma Modu (45 FPS + Düşük Grafik)", "cyan", function () {
     applyGraphicsProfile(45, 0, 0, 0.0, "❄️ Telefon Soğutma Aktif!");
 });
 
-addBtn("fps_smooth_60", "⚡ Akıcı 60 FPS Modu (AA & Ağır Gölge Kapalı)", "green", function () {
+addBtnIn("🎥", "fps_smooth_60", "⚡ Akıcı 60 FPS Modu (AA & Ağır Gölge Kapalı)", "green", function () {
     applyGraphicsProfile(60, -1, 0, 20.0, "⚡ Akıcı 60 FPS Aktif!");
 });
 
@@ -505,7 +557,7 @@ function scanAndVoteKickBanned() {
     }
 }
 
-addBtn("perm_ban_pick", "🚫 Kalıcı Banla + Oylama Gönder (Kişi Seç)", "red", function () {
+addBtnIn("🛡️", "perm_ban_pick", "🚫 Kalıcı Banla + Oylama Gönder (Kişi Seç)", "red", function () {
     FEW1N.pickPlayer("🚫 Kimi Kalıcı Banlayıp Oylama Göndereceksin?", function (act, nm) {
         var plyH = getRoomPlayerHandle(act);
         var uid = getPlayerUserId(plyH);
@@ -524,14 +576,15 @@ addBtn("perm_ban_pick", "🚫 Kalıcı Banla + Oylama Gönder (Kişi Seç)", "re
     });
 });
 
-if (FEW1N.addMenuToggle) {
-    FEW1N.addMenuToggle("auto_ban_votekick", "🗳️ Oto Ban-VoteKick (ID + Nick + Plaka + Araç)", "Banlı kişi isim değiştirse bile ID/Plaka/Araç izinden tanıyıp otomatik VoteKick atar", true, function (isOn) {
+if (_origAddTog || _origAddTogIn) {
+    var _abCur = addTogIn("🛡️", "auto_ban_votekick", "🗳️ Oto Ban-VoteKick (ID + Nick + Plaka + Araç)", "Banlı kişi isim değiştirse bile ID/Plaka/Araç izinden tanıyıp otomatik VoteKick atar", true, function (isOn) {
         g_autoBanVkOn = !!isOn;
         if (g_autoBanVkOn) { g_scannedActors = {}; scanAndVoteKickBanned(); }
     });
+    if (_abCur !== undefined) g_autoBanVkOn = !!_abCur;
 }
 
-addBtn("perm_ban_manual", "✏️ İsimle Kalıcı Banla (Elle Yaz)", "gold", function () {
+addBtnIn("🛡️", "perm_ban_manual", "✏️ İsimle Kalıcı Banla (Elle Yaz)", "gold", function () {
     FEW1N.prompt("✏️ İsimle Kalıcı Banla", "Toxic/küfür eden oyuncunun nickini yaz:", "nick", "", function (txt) {
         if (!txt || !txt.trim()) return;
         addPermBanEntry(txt.trim(), "", null);
@@ -539,7 +592,7 @@ addBtn("perm_ban_manual", "✏️ İsimle Kalıcı Banla (Elle Yaz)", "gold", fu
     });
 });
 
-addBtn("perm_ban_list", "📋 Kalıcı Ban Listesi / Kaldır", "white", function () {
+addBtnIn("🛡️", "perm_ban_list", "📋 Kalıcı Ban Listesi / Kaldır", "white", function () {
     var list = loadPermBans();
     if (list.length === 0) {
         FEW1N.alert("📋 Kalıcı Ban Listesi", "Henüz banlı kimse yok.");
@@ -788,7 +841,7 @@ function stepTurboRoom() {
     }
 }
 
-addBtn("spam_1000_rooms", "💥 ODA AÇ — Başlat / Durdur (Manuel Sayı & Hız)", "red", function () {
+addBtnIn("ODA", "spam_1000_rooms", "💥 ODA AÇ — Başlat / Durdur (Manuel Sayı & Hız)", "red", function () {
     if (g_turboRoomOn) {
         g_turboRoomOn = false;
         FEW1N.alert("🛑 Oda Açma Durduruldu", "Gerçekten açılan: " + g_turboRoomSent + " / " + getTurboTargetCount() + " oda.");
@@ -804,7 +857,7 @@ addBtn("spam_1000_rooms", "💥 ODA AÇ — Başlat / Durdur (Manuel Sayı & Hı
     stepTurboRoom();
 });
 
-addBtn("turbo_room_count", "🔢 Oda Sayısını Ayarla (Manuel)", "gold", function () {
+addBtnIn("ODA", "turbo_room_count", "🔢 Oda Sayısını Ayarla (Manuel)", "gold", function () {
     var cur = String(getTurboTargetCount());
     FEW1N.prompt("🔢 Kaç Oda Açılsın?", "İstediğin oda sayısını yaz (örn: 20, 100, 500, 1000):", "1000", cur, function (txt) {
         var n = parseInt((txt || "").trim(), 10);
@@ -814,7 +867,7 @@ addBtn("turbo_room_count", "🔢 Oda Sayısını Ayarla (Manuel)", "gold", funct
     });
 });
 
-addBtn("turbo_room_delay", "⏱️ Oda Açma Süresi / Hızı Ayarla (sn)", "cyan", function () {
+addBtnIn("ODA", "turbo_room_delay", "⏱️ Oda Açma Süresi / Hızı Ayarla (sn)", "cyan", function () {
     var cur = String(getTurboDelaySec());
     FEW1N.prompt("⏱️ Oda Açma Hızı (Saniye)", "Odalar arası bekleme süresi:\n0 = En hızlı (anında)\n0.5 = Yarım saniye\n1 = 1 saniye\n2 = 2 saniye", "0", cur, function (txt) {
         var v = parseFloat((txt || "").replace(",", ".").trim());
@@ -824,7 +877,7 @@ addBtn("turbo_room_delay", "⏱️ Oda Açma Süresi / Hızı Ayarla (sn)", "cya
     });
 });
 
-addBtn("turbo_room_ttl", "⏳ Oda Açık Kalma Süresi Ayarla (dk)", "cyan", function () {
+addBtnIn("ODA", "turbo_room_ttl", "⏳ Oda Açık Kalma Süresi Ayarla (dk)", "cyan", function () {
     var cur = String(getTurboTtlMin());
     FEW1N.prompt("⏳ Oda Açık Kalma Süresi (Dakika)", "Açılan odalar kaç dakika listede kalsın? (1 - 59 dk):", "5", cur, function (txt) {
         var m = parseInt((txt || "").trim(), 10);
@@ -836,7 +889,7 @@ addBtn("turbo_room_ttl", "⏳ Oda Açık Kalma Süresi Ayarla (dk)", "cyan", fun
     });
 });
 
-addBtn("turbo_room_name", "✏️ Oda İsmini Ayarla (OTA)", "cyan", function () {
+addBtnIn("ODA", "turbo_room_name", "✏️ Oda İsmini Ayarla (OTA)", "cyan", function () {
     var cur = getTurboRoomBaseName();
     FEW1N.prompt("✏️ Oda İsmi", "Açılacak odaların adını yaz (renkli HTML destekler):", "<b><color=#FF0000>FEW1N</color></b>", cur, function (txt) {
         if (!txt || txt.length === 0) return;
@@ -852,8 +905,20 @@ if (FEW1N.onTick) {
     });
 }
 
-// 0) 🚗 BAŞKASININ ARABA KASASINI + MODİFİYESİNİ ÇAL (CarManager.gng ile Garajda Açar!)
-addBtn("steal_car_model", "🚗 Başkasının Araba Kasasını Çal (Garajda Aç!)", "red", function () {
+// ============================================================================
+// 🎨 MODİFİYE, PLAKA & GARAJ (🎨 Sütununa Yerleştirilir — HERKESTE GÖRÜNÜR)
+// ============================================================================
+addBtnIn("🎨", "unlock_all_cars", "🔓 Garajdaki TÜM Arabaları Aç (Seç & Sür)", "green", function () {
+    var cm = FEW1N.invoke("", "", "CarManager", "gms", []);
+    if (!cm) { FEW1N.alert("⚠️", "CarManager bulunamadı."); return; }
+    var cnt = 0;
+    for (var id = 0; id <= 150; id++) {
+        if (FEW1N.invoke(cm, "", "CarManager", "gng", [id, true, ""])) cnt++;
+    }
+    FEW1N.alert("🔓 Tüm Arabalar Açıldı!", "0–150 arası araç ID'leri CarManager'da açıldı (" + cnt + ").\nGarajda istediğin arabayı seçip online odaya girebilirsin!");
+});
+
+addBtnIn("🎨", "steal_car_model", "🚗 Başkasının Araba Kasasını Çal (Garajda Aç!)", "red", function () {
     FEW1N.pickPlayer("🚗 Kimin Araba Kasasını Çalacaksın?", function (act, nm) {
         var phs = FEW1N.findObjects("", "HR_PlayerHandler");
         var vName = "";
@@ -878,9 +943,7 @@ addBtn("steal_car_model", "🚗 Başkasının Araba Kasasını Çal (Garajda Aç
             FEW1N.alert("⚠️ ID Bulunamadı", "Araç: '" + vName + "' için CarID dönmedi (" + carId + ").");
             return;
         }
-        // CarManager.gng(carId, true, theirJson) -> garajda sahip olarak acar!
         FEW1N.invoke(cm, "", "CarManager", "gng", [carId, true, (gkb || "")]);
-        // Ayrica su anki aracina da modifiyesini uygula
         if (gkb && gkb.length > 10) applyAndSaveToMyCar("", gkb, false);
         FEW1N.alert("🚗 Araba Kasası Çalındı!",
             nm + " oyuncusunun arabası: " + vName + " (ID=" + carId + ")\n\n" +
@@ -889,57 +952,43 @@ addBtn("steal_car_model", "🚗 Başkasının Araba Kasasını Çal (Garajda Aç
     });
 });
 
-addBtn("unlock_all_cars", "🔓 Garajdaki TÜM Arabaları Aç (Seç & Sür)", "green", function () {
-    var cm = FEW1N.invoke("", "", "CarManager", "gms", []);
-    if (!cm) { FEW1N.alert("⚠️", "CarManager bulunamadı."); return; }
-    var cnt = 0;
-    for (var id = 0; id <= 150; id++) {
-        if (FEW1N.invoke(cm, "", "CarManager", "gng", [id, true, ""])) cnt++;
-    }
-    FEW1N.alert("🔓 Tüm Arabalar Açıldı!", "0–150 arası araç ID'leri CarManager'da açıldı (" + cnt + ").\nGarajda istediğin arabayı seçip online odaya girebilirsin!");
-});
-
-// 1-2) KLONLAMA (KİŞİ SEÇİCİLİ + GARAJ KAYITLI)
-addBtn("steal_full", "🎭 Başkasının Modifiyesini Çal (Kişi Seç)", "gold", function () {
+addBtnIn("🎨", "steal_full", "🎭 Başkasının Modifiyesini Çal (Kişi Seç)", "gold", function () {
     FEW1N.pickPlayer("🎭 Kimin Modifiyesini Çalacaksın?", function (act, nm) {
         stealFromActor(act, nm, false);
     });
 });
 
-addBtn("steal_plate", "🪪 Başkasının Plakasını Çal (Kişi Seç)", "cyan", function () {
+addBtnIn("🎨", "steal_plate", "🪪 Başkasının Plakasını Çal (Kişi Seç)", "cyan", function () {
     FEW1N.pickPlayer("🪪 Kimin Plakasını Çalacaksın?", function (act, nm) {
         stealFromActor(act, nm, true);
     });
 });
 
-// 3) 👑 ALTIN KRAL 2 SATIR PLAKA (İSİM DEĞİŞTİRİLEBİLİR!)
-addBtn("gold_king_plate", "👑 Altın Kral 2 Satır Plaka (İsim Yaz)", "gold", function () {
+addBtnIn("🎨", "gold_king_plate", "👑 Altın Kral 2 Satır Plaka (İsim Yaz)", "gold", function () {
     var defP = getSavedPlateRaw();
     FEW1N.prompt("👑 Altın Kral 2 Satır Plaka", "Alt satır için | veya boşluk koy (örn: FEW1N|KING):", "FEW1N|KING", defP, function (txt) {
         if (!txt || txt.length === 0) return;
         savePlateRaw(txt);
         var pl = JSON.stringify({ c: "eu1", t: formatPlateRich(txt, "#FFD700", 250) });
         if (applyAndSaveToMyCar("Altın Kral Plaka", JSON.stringify({ tuners: [{ key: "MPlate", value: pl }] }), true)) {
-            FEW1N.alert("👑 Altın Kral Plaka!", "2 satır plaka sende + herkeste aktif ve garaja kaydedildi!");
+            FEW1N.alert("👑 Altın Kral Plaka!", "2 satır plaka sende + herkeste aktif!");
         }
     });
 });
 
-// 4) ✏️ ÖZEL 2 SATIR 3D PLAKA (KIRMIZI / ÖZEL RENK)
-addBtn("custom_mplate", "✏️ Özel 2 Satır Plaka Yaz (Herkeste + Garaj)", "green", function () {
+addBtnIn("🎨", "custom_mplate", "✏️ Özel 2 Satır Plaka Yaz (Kırmızı — Herkeste)", "green", function () {
     var defP = getSavedPlateRaw();
     FEW1N.prompt("🔥 Özel 2 Satır 3D Plaka", "Alt satır için | veya boşluk koy (örn: FEW1N|1337):", "FEW1N|1337", defP, function (txt) {
         if (!txt || txt.length === 0) return;
         savePlateRaw(txt);
         var pl = JSON.stringify({ c: "eu1", t: formatPlateRich(txt, "#FF0033", 250) });
         if (applyAndSaveToMyCar("Özel 2 Satır Plaka", JSON.stringify({ tuners: [{ key: "MPlate", value: pl }] }), true)) {
-            FEW1N.alert("🔥 2 Satır Plaka Basıldı!", "Sende + herkeste aktif ve garaja kaydedildi!");
+            FEW1N.alert("🔥 2 Satır Plaka Basıldı!", "Sende + herkeste aktif!");
         }
     });
 });
 
-// 5) 🇯🇵 GİZLİ ÜLKE PLAKASI (2 SATIR)
-addBtn("secret_plate", "🇯🇵 Gizli Ülke 2 Satır Plaka (cn2/rusj2/us1)", "gold", function () {
+addBtnIn("🎨", "secret_plate", "🇯🇵 Gizli Ülke 2 Satır Plaka (cn2/rusj2/us1)", "gold", function () {
     var defVal = "cn2:" + getSavedPlateRaw();
     FEW1N.prompt("🇯🇵 Gizli Ülke 2 Satır Plaka", "Format -> kod:Satır1|Satır2 (örn: cn2:FEW1N|KING):", "cn2:FEW1N|KING", defVal, function (val) {
         if (!val) return;
@@ -950,13 +999,12 @@ addBtn("secret_plate", "🇯🇵 Gizli Ülke 2 Satır Plaka (cn2/rusj2/us1)", "g
         savePlateRaw(txt);
         var pl = JSON.stringify({ c: cc, t: formatPlateRich(txt, "#FFD700", 250) });
         if (applyAndSaveToMyCar("Gizli 2 Satır Plaka", JSON.stringify({ tuners: [{ key: "MPlate", value: pl }] }), true)) {
-            FEW1N.alert("🇯🇵 Gizli Plaka Aktif!", "Kod: " + cc + " | 2 satır plaka herkeste ve garajda!");
+            FEW1N.alert("🇯🇵 Gizli Plaka Aktif!", "Kod: " + cc + " | 2 satır plaka herkeste!");
         }
     });
 });
 
-// 6-9) BOYA, FULL PAKET, KROM, CAM
-addBtn("custom_rgb", "🎨 Özel RGB Boya Yaz (R,G,B — Herkeste)", "cyan", function () {
+addBtnIn("🎨", "custom_rgb", "🎨 Özel RGB Boya Yaz (R,G,B — Herkeste)", "cyan", function () {
     FEW1N.prompt("🎨 Özel RGB Boya", "0-255 arası R,G,B yaz (örn: 255,0,128):", "255,0,128", "255,0,128", function (txt) {
         var parts = (txt || "").split(",");
         if (parts.length < 3) { FEW1N.alert("⚠️", "Format: R,G,B (örn: 255,0,128)"); return; }
@@ -968,7 +1016,7 @@ addBtn("custom_rgb", "🎨 Özel RGB Boya Yaz (R,G,B — Herkeste)", "cyan", fun
     });
 });
 
-addBtn("full_few1n", "👑 FULL FEW1N Paketi (2 Satır Plaka + Neon + Jant)", "gold", function () {
+addBtnIn("🎨", "full_few1n", "👑 FULL FEW1N Paketi (2 Satır Plaka + Neon + Jant)", "gold", function () {
     var pl = JSON.stringify({ c: "eu1", t: formatPlateRich(getSavedPlateRaw(), "#FFD700", 250) });
     var mp = JSON.stringify({ r: 255, g: 0, b: 45, r2: 0, g2: 255, b2: 255, t: 1 });
     var dp = JSON.stringify({ r: 255, g: 215, b: 0, r2: 255, g2: 140, b2: 0, t: 1 });
@@ -981,35 +1029,44 @@ addBtn("full_few1n", "👑 FULL FEW1N Paketi (2 Satır Plaka + Neon + Jant)", "g
         ]
     });
     if (applyAndSaveToMyCar("FULL FEW1N", payload, true)) {
-        FEW1N.alert("👑 FULL Paket Aktif!", "2 satır Altın plaka + Neon + Altın Jant herkeste ve garajda!");
+        FEW1N.alert("👑 FULL Paket Aktif!", "2 satır Altın plaka + Neon + Altın Jant herkeste aktif!");
     }
 });
 
-addBtn("full_chrome", "✨ Full Krom Kaplama (Herkeste + Garaj)", "white", function () {
-    if (applyAndSaveToMyCar("Full Krom", JSON.stringify({ tuners: [{ key: "MChrome", value: JSON.stringify({ v: 1.0 }) }] }), true)) {
-        FEW1N.alert("✨ Krom Aktif!", "Aracın kromlandı!");
+addBtnIn("🎨", "full_chrome", "✨ Full Krom Aç / Kapa (Herkeste)", "white", function () {
+    g_chromeOn = !g_chromeOn;
+    var v = g_chromeOn ? 1.0 : 0.0;
+    if (applyAndSaveToMyCar("Full Krom", JSON.stringify({ tuners: [{ key: "MChrome", value: JSON.stringify({ v: v }) }] }), true)) {
+        FEW1N.alert(g_chromeOn ? "✨ Krom Açıldı!" : "✨ Krom Kapatıldı!", g_chromeOn ? "Aracın tam kromlandı!" : "Krom kapatıldı.");
     }
 });
 
-addBtn("dark_glass", "🪟 Zifiri Siyah Cam (Herkeste + Garaj)", "white", function () {
-    if (applyAndSaveToMyCar("Siyah Cam", JSON.stringify({ tuners: [{ key: "MainGlass", value: JSON.stringify({ r: 0, g: 0, b: 0, a: 255 }) }] }), true)) {
-        FEW1N.alert("🪟 Zifiri Cam!", "Camlar siyaha boyandı!");
+addBtnIn("🎨", "dark_glass", "🪟 Zifiri Siyah / Şeffaf Cam (Herkeste)", "white", function () {
+    g_darkGlassOn = !g_darkGlassOn;
+    var a = g_darkGlassOn ? 255 : 40;
+    if (applyAndSaveToMyCar("Cam Koyuluğu", JSON.stringify({ tuners: [{ key: "MainGlass", value: JSON.stringify({ r: 0, g: 0, b: 0, a: a }) }] }), true)) {
+        FEW1N.alert(g_darkGlassOn ? "🪟 Zifiri Siyah Cam!" : "🪟 Şeffaf Cam!", g_darkGlassOn ? "Camlar zifiri siyah oldu!" : "Camlar normale döndü.");
     }
 });
 
-// 10-12) CANLI OTA TOGGLE'LAR (HERKESTE GÖRÜNÜR)
-if (FEW1N.addMenuToggle && FEW1N.onTick) {
-    FEW1N.addMenuToggle("rainbow_paint", "🌈 Gökkuşağı Boya (Herkeste Canlı)", "Aracının boyasını herkeste sürekli değiştirir", false, function (isOn) {
+if ((_origAddTog || _origAddTogIn) && FEW1N.onTick) {
+    var _rpCur = addTogIn("🎨", "rainbow_paint", "🌈 Gökkuşağı Gövde Boyası (Herkeste Canlı)", "Aracının gövde boyasını herkeste sürekli değiştirir", false, function (isOn) {
         g_rainbowPaintOn = !!isOn;
         if (g_rainbowPaintOn) g_policePaintOn = false;
     });
-    FEW1N.addMenuToggle("police_paint", "🚨 Polis Çakar Boya (Kırmızı/Mavi — Herkeste)", "Aracın gövdesini kırmızı/mavi çakar yapar", false, function (isOn) {
+    if (_rpCur !== undefined) g_rainbowPaintOn = !!_rpCur;
+
+    var _ppCur = addTogIn("🎨", "police_paint", "🚨 Polis Çakar Gövde Boyası (Kırmızı/Mavi)", "Aracın gövdesini kırmızı/mavi çakar yapar", false, function (isOn) {
         g_policePaintOn = !!isOn;
         if (g_policePaintOn) g_rainbowPaintOn = false;
     });
-    FEW1N.addMenuToggle("rainbow_plate", "⚡ Gökkuşağı 2 Satır Plaka (Herkeste Canlı)", "Kayıtlı 2 satır plakanı gökkuşağı renginde döndürür", false, function (isOn) {
+    if (_ppCur !== undefined) g_policePaintOn = !!_ppCur;
+
+    var _plCur = addTogIn("🎨", "rainbow_plate", "⚡ Gökkuşağı 2 Satır Plaka (Herkeste Canlı)", "Kayıtlı 2 satır plakanı gökkuşağı renginde döndürür", false, function (isOn) {
         g_rainbowPlateOn = !!isOn;
     });
+    if (_plCur !== undefined) g_rainbowPlateOn = !!_plCur;
+
     var palette = [
         [255, 0, 40, "#FF0028"], [255, 140, 0, "#FF8C00"], [255, 230, 0, "#FFE600"],
         [0, 255, 80, "#00FF50"], [0, 220, 255, "#00DCFF"], [90, 60, 255, "#5A3CFF"], [255, 0, 220, "#FF00DC"]
@@ -1037,19 +1094,7 @@ if (FEW1N.addMenuToggle && FEW1N.onTick) {
     });
 }
 
-// 13) ODA RAPORU
-addBtn("room_report", "🔎 Oda & Oyuncu Raporu", "white", function () {
-    var me = FEW1N.myActor();
-    var plys = FEW1N.players();
-    var tms = FEW1N.findObjects("", "TuningManager");
-    var lines = ["Ben: Actor#" + me + " | Toplam Araç: " + tms.length];
-    for (var i = 0; i < plys.length; i++) {
-        lines.push("• " + plys[i].name + " (#" + plys[i].actor + ")");
-    }
-    FEW1N.alert("🔎 Oda Raporu (" + (plys.length + 1) + " kişi)", lines.join("\n"));
-});
-
-addBtn("save_garage", "💾 Şu Anki Modifiyeyi Garaja Kaydet (Sunucu)", "green", function () {
+addBtnIn("🎨", "save_garage", "💾 Şu Anki Modifiyeyi Garaja Kaydet (Sunucu)", "green", function () {
     var myTM = getMyTM();
     if (!myTM) { FEW1N.alert("⚠️", "Aracın bulunamadı."); return; }
     var td = FEW1N.invoke(myTM, "", "TuningManager", "eaj", []);
@@ -1073,7 +1118,7 @@ addBtn("save_garage", "💾 Şu Anki Modifiyeyi Garaja Kaydet (Sunucu)", "green"
 });
 
 // ============================================================================
-// ODA EN ÜSTTE TUTMA MOTORU (v4.5)
+// 🏆 ODA EN ÜSTTE TUTMA MOTORU (Hızlı Erişim + 🌐 ODA Sütunu)
 // ============================================================================
 function boostMyRoomToTop(silent) {
     var rm = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CurrentRoom", []);
@@ -1082,11 +1127,9 @@ function boostMyRoomToTop(silent) {
         return false;
     }
     FEW1N.claimMaster();
-    // 1) Şifresiz + açık + görünür (epg skoru max)
     FEW1N.setRoomProp("pWd", "", false);
     FEW1N.invoke(rm, "Photon.Realtime", "Room", "set_IsOpen", [true]);
     FEW1N.invoke(rm, "Photon.Realtime", "Room", "set_IsVisible", [true]);
-    // 2) MaxPlayers 31 <-> 30 ping -> odayi gizlemeden Photon'a taze OnRoomListUpdate yayinlatir!
     g_roomMaxFlip = !g_roomMaxFlip;
     var maxP = g_roomMaxFlip ? 31 : 30;
     FEW1N.invoke(rm, "Photon.Realtime", "Room", "set_MaxPlayers", [maxP]);
@@ -1102,11 +1145,13 @@ addBtn("room_boost_once", "🏆 Odamı En Üste Taşı / Optimize Et", "gold", f
     boostMyRoomToTop(false);
 });
 
-if (FEW1N.addMenuToggle && FEW1N.onTick) {
-    FEW1N.addMenuToggle("keep_room_top", "🔄 Odamı Üstte Tut (Otomatik Ping)", "Her 15sn'de bir odayı lobi listesinde tazeler (gizlemeden)", false, function (isOn) {
+if ((_origAddTog || _origAddTogIn) && FEW1N.onTick) {
+    var _ktCur = addTogIn("ODA", "keep_room_top", "🔄 Odamı Üstte Tut (Otomatik Ping)", "Her 15sn'de bir odayı lobi listesinde tazeler (gizlemeden)", false, function (isOn) {
         g_keepRoomTopOn = !!isOn;
         if (g_keepRoomTopOn) boostMyRoomToTop(true);
     });
+    if (_ktCur !== undefined) g_keepRoomTopOn = !!_ktCur;
+
     FEW1N.onTick(function () {
         if (!g_keepRoomTopOn) return;
         g_roomTopTick++;
@@ -1114,22 +1159,3 @@ if (FEW1N.addMenuToggle && FEW1N.onTick) {
         boostMyRoomToTop(true);
     });
 }
-
-addBtn("lobby_epg_scan", "🔎 Lobi Sıralama Analizi (epg Skorları)", "cyan", function () {
-    var lm = FEW1N.invoke("", "", "HR_PhotonLobbyManager", "eov", []);
-    var lines = FEW1N.findObjects("", "HR_UI_RoomListLine");
-    if (!lm || lines.length === 0) {
-        FEW1N.alert("⚠️ Lobide Değilsin", "Oda listesi ekranını açıp tekrar bas (" + lines.length + " satır).");
-        return;
-    }
-    var out = [];
-    for (var i = 0; i < lines.length && i < 8; i++) {
-        var ln = lines[i];
-        var ri = FEW1N.invoke(ln, "Photon.Realtime", "RoomInfo", "get_Name", []); // fallback
-        // roomInfo @0x60 pointer'ini oku
-        var nameTxt = FEW1N.readStr(ln, 0x50) || ("Oda#" + (i + 1));
-        var pwd = FEW1N.readStr(ln, 0x58);
-        out.push((i + 1) + ". " + nameTxt + (pwd ? " 🔒" : " 🔓"));
-    }
-    FEW1N.alert("🔎 Lobi İlk " + out.length + " Oda", out.join("\n"));
-});

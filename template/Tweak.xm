@@ -7909,8 +7909,8 @@ static void few1n_liveSetupContext(void) {
         }];
         [g_liveMenuItems addObject:d];
     };
-    api[@"addMenuToggle"] = ^(NSString *aid, NSString *title, NSString *sub, BOOL defaultOn, JSValue *fn) {
-        if (!aid.length || !title.length || !fn || fn.isUndefined || fn.isNull) return;
+    api[@"addMenuToggle"] = ^BOOL(NSString *aid, NSString *title, NSString *sub, BOOL defaultOn, JSValue *fn) {
+        if (!aid.length || !title.length || !fn || fn.isUndefined || fn.isNull) return defaultOn;
         NSString *pk = [NSString stringWithFormat:@"live_tog_%@", aid];
         NSString *saved = loadStr(pk, @"");
         BOOL curOn = saved.length ? ([saved isEqualToString:@"1"] ? YES : NO) : defaultOn;
@@ -7924,9 +7924,10 @@ static void few1n_liveSetupContext(void) {
             @"fn": fn
         }];
         [g_liveMenuItems addObject:d];
+        return curOn;
     };
-    api[@"addMenuToggleIn"] = ^(NSString *sectionMatch, NSString *aid, NSString *title, NSString *sub, BOOL defaultOn, JSValue *fn) {
-        if (!aid.length || !title.length || !fn || fn.isUndefined || fn.isNull) return;
+    api[@"addMenuToggleIn"] = ^BOOL(NSString *sectionMatch, NSString *aid, NSString *title, NSString *sub, BOOL defaultOn, JSValue *fn) {
+        if (!aid.length || !title.length || !fn || fn.isUndefined || fn.isNull) return defaultOn;
         NSString *pk = [NSString stringWithFormat:@"live_tog_%@", aid];
         NSString *saved = loadStr(pk, @"");
         BOOL curOn = saved.length ? ([saved isEqualToString:@"1"] ? YES : NO) : defaultOn;
@@ -7940,6 +7941,7 @@ static void few1n_liveSetupContext(void) {
             @"fn": fn
         }];
         [g_liveMenuItems addObject:d];
+        return curOn;
     };
     api[@"addSection"] = ^(NSString *title) {
         if (!title.length) return;
@@ -10501,12 +10503,9 @@ static UIViewController* few1n_topVC(void) {
         [weakSelf present:al];
     };
 
-    y = [self header:@"⚡  CANLI GÜNCELLEME (OTA JS)" atY:y];
-    y = [self actionRow:@"🔄  Canlı Scripti İndir & Çalıştır (0sn GitHub API)" color:C_ON atY:y action:@selector(liveFetchNow)];
-    y = [self actionRow:@"⚡  Canlı Aksiyonları Aç (Ekstra Menü)" color:C_GOLD atY:y action:@selector(liveOpenActions)];
-    y = [self actionRow:@"🧪  Hızlı JS Kodu Çalıştır (Manuel)" color:C_CYAN atY:y action:@selector(liveRunManualJs)];
-    y = [self actionRow:@"✏️  Canlı Script URL Ayarla" color:C_SUB atY:y action:@selector(liveEditUrl)];
-
+    // ========================================================================
+    // 0) 🚀 CANLI MODLAR (OTA) — Hızlı Erişim (Varsayılan Açık)
+    // ========================================================================
     y = [self header:@"🚀  CANLI MODLAR (OTA)" atY:y];
     g_liveMenuSecIdx = g_secBuildIdx;
 
@@ -10523,12 +10522,78 @@ static UIViewController* few1n_topVC(void) {
         });
     });
 
-    y = [self header:@"\U0001F6AB  REKLAM BOZUCU" atY:y];
-    y = [self toggle:@"\U0001F6AB  Reklam Engelle" sub:@"Tum reklamlari engeller (AdMob/AppLovin/CAS/Unity)" key:@"adblock" atY:y action:@selector(tapAdBlock)];
-
-    y = [self header:@"⚡  HIZ (timeScale)" atY:y];
+    // ========================================================================
+    // 1) 🌐 ODA & LOBİ YÖNETİMİ
+    // ========================================================================
+    y = [self header:@"🌐  ODA & LOBİ YÖNETİMİ" atY:y];
+    y = [self toggle:@"🔓  Şifreli Oda Oto-Doldur" sub:@"Şifreli odaya girerken şifreyi otomatik doldurur" key:@"bypass" atY:y action:@selector(tapBypass)];
+    y = [self actionRow:@"🏡  Gelişmiş Özel Oda Kur (Çöl, Saat, Drift, 31 Kişi)" color:C_ON atY:y action:@selector(createAdvancedCustomRoom)];
+    y = [self actionRow:@"🏠  Normal Oda Kur (İsim Yaz)" color:C_ON atY:y action:@selector(createNormalRoom)];
+    y = [self actionRow:@"🔄  Odayı Yeniden Oluştur (Herkeste İsim Değişir)" color:C_RED atY:y action:@selector(recreateRoomWithNewName)];
+    y = [self actionRow:@"🔒  Odayı Kilitle / Aç (IsOpen)" color:C_GOLD atY:y action:@selector(tapRoomLock)];
+    y = [self actionRow:@"👁️  Odayı Gizle / Göster (IsVisible)" color:C_GOLD atY:y action:@selector(tapRoomHide)];
+    y = [self actionRow:@"\U0001F511  Oda Şifresi Koy / Kaldır" color:C_GOLD atY:y action:@selector(tapRoomPassword)];
     {
-        // YENI: slider 0.1x - 10x (0.1 adim); butonlar kaldirildi
+        UIView *rmrow = [[UIView alloc] initWithFrame:CGRectMake(12,y,pw-24,44)];
+        rmrow.backgroundColor = C_CARD; rmrow.layer.cornerRadius = 12;
+        rmrow.layer.borderWidth = 1.0; rmrow.layer.borderColor = C_BORDER.CGColor;
+        UIButton *rmb = [UIButton buttonWithType:UIButtonTypeSystem];
+        rmb.frame = CGRectMake(0,0,pw-24,44);
+        [rmb setTitle:[NSString stringWithFormat:@"\U0001F465 Oda Max Oyuncu: %d", roomMaxPlayers] forState:UIControlStateNormal];
+        [rmb setTitleColor:C_ACCENT forState:UIControlStateNormal];
+        rmb.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        [rmb addTarget:self action:@selector(pickRoomMax:) forControlEvents:UIControlEventTouchUpInside];
+        [rmrow addSubview:rmb];
+        [self.contentView addSubview:rmrow];
+        objc_setAssociatedObject(rmrow, "adv", @(52.0), OBJC_ASSOCIATION_RETAIN);
+        y += 52;
+    }
+    y = [self actionRow:@"👥  Odadayken Max Oyuncu Değiştir (2-100)" color:C_GOLD atY:y action:@selector(changeMaxPlayersInRoom)];
+    y = [self actionRow:@"👑  Oda Master Ol" color:C_GOLD atY:y action:@selector(tapRoomMaster)];
+    y = [self actionRow:@"👑  Gerçek Master Ol (Harita İçin Önce Bas)" color:C_GOLD atY:y action:@selector(becomeRealMasterMap)];
+    y = [self toggle:@"🤖  Otomatik Master" sub:@"Master gidince anında geri alır" key:@"automaster" atY:y action:@selector(tapAutoMaster)];
+    y = [self actionRow:@"🗺️  Harita Değiştir" color:C_GOLD atY:y action:@selector(mapListY5)];
+    y = [self actionRow:@"\U0001F513  Oda Şifrelerini Göster" color:C_ON atY:y action:@selector(showRoomPasswords)];
+    y = [self actionRow:@"🔑  Aktif Oda Harita & Şifre Detayı" color:C_CYAN atY:y action:@selector(v15LobbyDetails)];
+    y = [self actionRow:@"\U0001F441  Odaya Göz At (İsimsiz Anlık Gir-Çık)" color:C_GOLD atY:y action:@selector(peekRoom)];
+    y = [self actionRow:@"🌐  Toplu Sunucu Gizle (Gir→Master→Gizle→Çık)" color:C_RED atY:y action:@selector(pickRoomsServerHide)];
+
+    // ========================================================================
+    // 2) 🛡️ BAN, VOTEKICK & KORUMA
+    // ========================================================================
+    y = [self header:@"🛡️  BAN, VOTEKICK & KORUMA" atY:y];
+    y = [self toggle:@"🛡️  Anti-Kick" sub:@"Kicklenirsen odaya otomatik geri girer ve master olur" key:@"antikick" atY:y action:@selector(tapAntiKick)];
+    y = [self toggle:@"🛡️  Anti-Report (Raporlayanı Göster)" sub:@"Gelen raporları engeller ve kimin attığını ekranda gösterir" key:@"antireport" atY:y action:@selector(tapAntiReport)];
+    y = [self actionRow:@"🗳️  Normal Oylama Başlat (0sn Beklemesiz)" color:C_ON atY:y action:@selector(normalVoteKickPick)];
+    y = [self toggle:@"🗳️  Oylamayı Full Evet Yap (Oto 99+)" sub:@"Açıkken tüm oylamaları 99 EVET yapar ve onaylar" key:@"votekickyes" atY:y action:@selector(tapVoteKickFullYes)];
+    y = [self actionRow:@"⚡  Aktif Oylamayı Anında 99 Evet Geçir" color:C_GOLD atY:y action:@selector(forceVoteKickFullYes)];
+    y = [self toggle:@"🕵️  Oylamayı Başlatanı Göster" sub:@"Oylama açılınca başlatan kişinin adını ekranda gösterir" key:@"votekicksnitch" atY:y action:@selector(tapVoteKickSnitch)];
+    y = [self actionRow:@"🎯  Belirli Oyuncuyu At (Seç & Kick)" color:C_RED atY:y action:@selector(nativeKickPick)];
+    y = [self actionRow:@"✏️  Nickname ile At (Elle Yaz)" color:C_GOLD atY:y action:@selector(nativeKickByName)];
+    y = [self actionRow:@"⚔️  Herkesi At (Mass Kick — Master İken)" color:C_RED atY:y action:@selector(kickAllPlayers)];
+    y = [self actionRow:@"\U0001F465  Odadaki Oyuncular (İsim Kopyala)" color:C_CYAN atY:y action:@selector(showPlayers)];
+    y = [self actionRow:@"🆔  Oyuncu ID Listesi (ActorNumber + UserId)" color:C_ON atY:y action:@selector(showPlayerIDs)];
+    y = [self toggle:@"🕵️  İsim Değişikliği Takibi (Oto)" sub:@"ActorNumber → NickName değişimini izler ve uyarır" key:@"nametrack" atY:y action:@selector(tapNameTrack)];
+
+    // ========================================================================
+    // 3) 🎨 MODİFİYE, PLAKA & GARAJ (HERKESTE)
+    // ========================================================================
+    y = [self header:@"🎨  MODİFİYE, PLAKA & GARAJ (HERKESTE)" atY:y];
+    y = [self actionRow:@"🔥  3D Plaka Stüdyosu (Yazı / Renk / Boyut / Ülke)" color:C_GOLD atY:y action:@selector(v15Giant3DPlateMenu)];
+    y = [self actionRow:@"✨  HDR Boya & Parlaklık Stüdyosu (Renk / Parlaklık)" color:C_GOLD atY:y action:@selector(v15HdrPaintMenu)];
+    y = [self actionRow:@"🦖  Dev / Mini / Yassı Araba (Herkeste)" color:C_GOLD atY:y action:@selector(v16SyncedCarScaleMenu)];
+    y = [self actionRow:@"🛞  Jant Modeli Değiştir (Herkeste)" color:C_ON atY:y action:@selector(cycleWheels)];
+    y = [self actionRow:@"💿  Jant Rengi (Herkeste)" color:C_GOLD atY:y action:@selector(setRimColor)];
+    y = [self actionRow:@"🛢️  Lastik Değiştir (Herkeste)" color:C_ON atY:y action:@selector(cycleTire)];
+    y = [self actionRow:@"🏎️  Stance / Kamber (Herkeste)" color:C_GOLD atY:y action:@selector(setStanceMenu)];
+    self.plateBtn = [self actionButtonRow:&y];
+    [self.plateBtn addTarget:self action:@selector(editPlate) forControlEvents:UIControlEventTouchUpInside];
+
+    // ========================================================================
+    // 4) 🏎️ SÜRÜŞ, MOTOR, FİZİK & UÇUŞ
+    // ========================================================================
+    y = [self header:@"🏎️  SÜRÜŞ, MOTOR, FİZİK & UÇUŞ" atY:y];
+    {
         UIView *sr = [[UIView alloc] initWithFrame:CGRectMake(12,y,pw-24,66)];
         sr.backgroundColor = C_CARD;
         sr.layer.cornerRadius = 12;
@@ -10555,104 +10620,148 @@ static UIViewController* few1n_topVC(void) {
         [sr addSubview:rst];
         [self.contentView addSubview:sr];
         objc_setAssociatedObject(sr, "adv", @(74.0), OBJC_ASSOCIATION_RETAIN);
+        objc_setAssociatedObject(sr, "otaOrigTitle", @"Hiz Carpani (TimeScale Slider)", OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         y += 74;
     }
     UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(16,y,pw-32,16)];
-    hint.text = @"0.1x-10x aralik | Online icin 1.5x-2x onerilir";
+    hint.text = @"0.1x-10x oyun hızı | Online için 1.5x-2x önerilir";
     hint.textColor = C_SUB; hint.font = [UIFont systemFontOfSize:9];
     [self.contentView addSubview:hint];
     objc_setAssociatedObject(hint, "adv", @(22.0), OBJC_ASSOCIATION_RETAIN);
     y += 22;
 
-    y = [self header:@"\U0001F3CE  ARAC" atY:y];
+    y = [self toggle:@"🚀  1000+ km/h Motor & 500 Geri Vites" sub:@"Tork 6000NM, 14000 RPM, 0sn vites, Limiter kapalı" key:@"superengine1000" atY:y action:@selector(tapSuperEngine1000)];
+    y = [self toggle:@"🛑  Anında Fren (Instant Brake)" sub:@"Frene dokunduğun an araç 0 km/h durur" key:@"instantbrake" atY:y action:@selector(tapInstantBrake)];
+    y = [self actionRow:@"⚙️  Çekiş Sistemi (AWD / RWD / FWD)" color:C_CYAN atY:y action:@selector(v15DriveTypeMenu)];
+    y = [self toggle:@"🏎️  F1 Downforce & Sıfır Hava Direnci" sub:@"5000 Downforce (yola yapışır), 0 rüzgar direnci" key:@"f1downforce" atY:y action:@selector(tapF1Downforce)];
+    y = [self actionRow:@"🛞  ABS / ESP / TCS Sürüş Destekleri" color:C_CYAN atY:y action:@selector(v16StabilityMenu)];
+    y = [self actionRow:@"🦀  Crab Walk / 4WS Direksiyon" color:C_ON atY:y action:@selector(v15CrabWalkMenu)];
     y = [self toggle:@"🧊  Drift Modu (Kusursuz Kayma)" sub:@"il2cpp fizik ile yan kayma koruması" key:@"drift" atY:y action:@selector(tapDrift)];
-    y = [self toggle:@"🚗  Hız Sabitleyici (Cruise Control)" sub:@"Gaza basmadan belirlenen hızda git" key:@"cruise" atY:y action:@selector(tapCruise)];
+    y = [self toggle:@"🚗  Hız Sabitleyici (Cruise Control)" sub:@"Gaza basmadan belirlenen hızda gider" key:@"cruise" atY:y action:@selector(tapCruise)];
     y = [self actionRow:@"✏️  Sabit Hız Ayarla (km/h)" color:C_CYAN atY:y action:@selector(editCruiseSpeed)];
-    y = [self toggle:@"\U0001F681  Ucus (Havada Surus)" sub:@"Gaz=ileri it, direksiyon=havada don" key:@"fly" atY:y action:@selector(tapFly)];
-    y = [self toggle:@"\U0001F6E9  Ucusta Otomatik Gaz" sub:@"Otomatik ileri gider -> parmak sadece direksiyonda (gaz+don sorunu biter)" key:@"flyauto" atY:y action:@selector(tapFlyAuto)];
-    y = [self toggle:@"\U0001F579  Ucus Kumandasi (D-pad)" sub:@"Ekranda ok tuslari -> mod'un butonlariyla uc (gaz+don ayni anda)" key:@"flypad" atY:y action:@selector(tapFlyPad)];
-    y = [self toggle:@"\U0001FAB6  Dusuk Yercekimi" sub:@"Dusus yavas, floaty" key:@"lowgrav" atY:y action:@selector(tapLowGrav)];
-    y = [self toggle:@"\U0001F319  Anti-Gravity (Ay modu)" sub:@"Yercekimi kapali, suzul (asili kal)" key:@"antigrav" atY:y action:@selector(tapAntiGrav)];
-    y = [self toggle:@"\U0001F47B  No-Clip (Araclardan Gec)" sub:@"Trafikten/duvardan gec - godmode gibi ama fiziksel gecis" key:@"noclip" atY:y action:@selector(tapNoClip)];
+    y = [self toggle:@"💨  Sonsuz NOS" sub:@"Nitro miktarını sürekli %100 tutar" key:@"infnos" atY:y action:@selector(tapInfNos)];
+    y = [self toggle:@"🚀  NOS Süper Güç (8x İtiş)" sub:@"Nitro bitmez + 8x itiş gücü (torqueMultiplier)" key:@"nossuper" atY:y action:@selector(tapNosSuper)];
+    y = [self toggle:@"⛽  Sonsuz Yakıt" sub:@"Yakıt bitmez (consumption = 0)" key:@"inffuel" atY:y action:@selector(tapInfFuel)];
+    y = [self toggle:@"🚀  Max RPM (Turbo)" sub:@"RCCP_Engine override + engineRPM = 9000" key:@"maxrpm" atY:y action:@selector(tapMaxRpm)];
+    y = [self toggle:@"🔥  Motor Ölmez" sub:@"Motor asla stop etmez (engineRunning = true)" key:@"immortalengine" atY:y action:@selector(tapImmortalEngine)];
+    y = [self toggle:@"\U0001F6E1  Godmode (Kaza Yapma)" sub:@"Trafiğe çarpsan bile kaza yapmazsın" key:@"godmode" atY:y action:@selector(tapGodmode)];
+    y = [self toggle:@"🛡️  Hasar Yok (il2cpp V2)" sub:@"Araç hasar ve deformasyon almaz" key:@"nodamagev2" atY:y action:@selector(tapNoDamageV2)];
+    y = [self toggle:@"\U0001F47B  No-Clip (Araçlardan Geç)" sub:@"Trafik ve engellerden fiziksel olarak geçersin" key:@"noclip" atY:y action:@selector(tapNoClip)];
     y = [self toggle:@"👻  Senkronize Ghost Mod (noHit)" sub:@"Photon noHit property — diğer oyuncuların aracından geç" key:@"ghostnohit" atY:y action:@selector(tapGhostNoHit)];
-    y = [self toggle:@"\U0001F6E1  GODMODE (Kaza Yapma)" sub:@"Trafige carpsan bile olmezsin" key:@"godmode" atY:y action:@selector(tapGodmode)];
-    y = [self toggle:@"\U0001F4A1  Hizli Selektor (far cakma)" sub:@"On farlari hizli ac/kapat (RCCP)" key:@"selektor" atY:y action:@selector(tapSelektor)];
-    y = [self toggle:@"🚨  Polis Çakarı (Kırmızı/Mavi)" sub:@"Ön far ve sinyalleri kırmızı/mavi polis çakarı yapar" key:@"policestrobe" atY:y action:@selector(tapPoliceStrobe)];
-    y = [self toggle:@"🌈  Gökkuşağı Far / Neon" sub:@"Araç far ve ışıklarını akıcı gökkuşağı renginde yakar" key:@"neonlights" atY:y action:@selector(tapNeonLights)];
-    y = [self toggle:@"⚠️  Senkronize Dörtlü Flaşör" sub:@"Dörtlü sinyalleri herkesin göreceği şekilde yakar" key:@"hazardlights" atY:y action:@selector(tapHazardLights)];
-    y = [self toggle:@"🔥  Pop & Bangs (Egzoz Alev Patlatma)" sub:@"Vites veya gaz birakmada egzoz alev/patlama efekti" key:@"popbangs" atY:y action:@selector(tapPopBangs)];
-    y = [self toggle:@"🔊  Otomatik Havali Korna" sub:@"Ritmik havalı korna calar (herkese duyulur)" key:@"autohorn" atY:y action:@selector(tapAutoHorn)];
-    y = [self toggle:@"🔥  Surekli Sari Balata" sub:@"Fren yapmadan sari glow: dob(1e9) + kalici esik birlikte" key:@"brakeglow" atY:y action:@selector(tapBrakeGlow)];
-    y = [self toggle:@"🧪  Balata Testi: Anlik Sicaklik" sub:@"Yalniz dob(1e9): minVisibleTemperature yazilmaz" key:@"brakeglowdob" atY:y action:@selector(tapBrakeGlowDob)];
-    y = [self toggle:@"🧪  Balata Testi: Kalici Esik" sub:@"Yalniz minVisibleTemperature yazilir; dob cagrilmaz" key:@"brakeglowmin" atY:y action:@selector(tapBrakeGlowMinTemp)];
-    y = [self toggle:@"🛡️  Hasar Yok" sub:@"Arac hasar almaz — RCCP_Damage.Update hook ile" key:@"nodamage" atY:y action:@selector(tapNoDamage)];
+    y = [self toggle:@"\U0001F681  Uçuş (Havada Sürüş)" sub:@"Gaz = ileri it, direksiyon = havada dön" key:@"fly" atY:y action:@selector(tapFly)];
+    y = [self toggle:@"\U0001F6E9  Uçuşta Otomatik Gaz" sub:@"Otomatik ileri gider, parmak sadece direksiyonda" key:@"flyauto" atY:y action:@selector(tapFlyAuto)];
+    y = [self toggle:@"\U0001F579  Uçuş Kumandası (D-Pad)" sub:@"Ekranda yön butonlarıyla uç" key:@"flypad" atY:y action:@selector(tapFlyPad)];
+    y = [self toggle:@"\U0001FAB6  Düşük Yerçekimi" sub:@"Düşüş yavaş ve yumuşak" key:@"lowgrav" atY:y action:@selector(tapLowGrav)];
+    y = [self toggle:@"\U0001F319  Anti-Gravity (Ay Modu)" sub:@"Yerçekimi kapalı, havada süzül" key:@"antigrav" atY:y action:@selector(tapAntiGrav)];
+    y = [self actionRow:@"\U0001F53C  Zıpla" color:C_ON atY:y action:@selector(jumpTap)];
+    y = [self actionRow:@"\U0001F680  Hız Patlaması (Boost)" color:C_ON atY:y action:@selector(boostTap)];
+    y = [self actionRow:@"\U0001F9CA  Aracı Dondur (Anlık Dur)" color:C_CYAN atY:y action:@selector(freezeTap)];
+    y = [self actionRow:@"\U0001F53C  Yukarı Işınlan (Takılınca)" color:C_CYAN atY:y action:@selector(teleportUp)];
+    y = [self actionRow:@"➡️  İleri Işınlan (+50m)" color:C_CYAN atY:y action:@selector(teleportForward)];
+    y = [self actionRow:@"\U0001F4CD  Kendi Konumunu Kaydet" color:C_GOLD atY:y action:@selector(saveTeleportPos)];
+    y = [self actionRow:@"\U0001F680  Kayıtlı Konumuma Işınlan" color:C_GOLD atY:y action:@selector(teleportSaved)];
+    y = [self actionRow:@"\U0001F3AF  Oyuncuya Işınlan (Yanına Git)" color:C_ON atY:y action:@selector(teleportToPlayer)];
 
-    // Gizli il2cpp özellikleri (field API - versiyon-dayanikli)
-    y = [self toggle:@"💨  SONSUZ NOS" sub:@"RCCP_Nos.amount = 100 sürekli" key:@"infnos" atY:y action:@selector(tapInfNos)];
-    y = [self toggle:@"🚀  NOS SÜPER GÜÇ" sub:@"Nitro bitmez + 8x itiş gücü (torqueMultiplier)" key:@"nossuper" atY:y action:@selector(tapNosSuper)];
-    y = [self toggle:@"⛽  SONSUZ YAKIT" sub:@"RCCP_FuelTank fill=999 + consumption=0" key:@"inffuel" atY:y action:@selector(tapInfFuel)];
-    y = [self toggle:@"🚀  MAX RPM (Turbo)" sub:@"RCCP_Engine override + engineRPM=9000" key:@"maxrpm" atY:y action:@selector(tapMaxRpm)];
-    y = [self toggle:@"🛡️  HASAR YOK V2 (il2cpp)" sub:@"RCCP_Damage maximumDamage=0 + deformMult=0" key:@"nodamagev2" atY:y action:@selector(tapNoDamageV2)];
-    y = [self toggle:@"🔥  Motor Ölmez" sub:@"RCCP_Engine.engineRunning = true" key:@"immortalengine" atY:y action:@selector(tapImmortalEngine)];
-    y = [self toggle:@"🚗  Trafik Dursun" sub:@"HR_TrafficCar.maximumSpeed = 0" key:@"notraffic" atY:y action:@selector(tapNoTraffic)];
+    // ========================================================================
+    // 5) 💡 IŞIKLAR, EGZOZ & SES
+    // ========================================================================
+    y = [self header:@"💡  IŞIKLAR, EGZOZ & SES" atY:y];
+    y = [self toggle:@"\U0001F4A1  Hızlı Selektör (Far Çakma)" sub:@"Ön farları hızlı açıp kapatır" key:@"selektor" atY:y action:@selector(tapSelektor)];
+    y = [self actionRow:@"✏️  Selektör Hızını Ayarla" color:C_CYAN atY:y action:@selector(editSelektorSpeed)];
+    y = [self toggle:@"🚨  Polis Çakar Farlar (Kırmızı/Mavi)" sub:@"Ön far ve sinyalleri kırmızı/mavi çakar yapar" key:@"policestrobe" atY:y action:@selector(tapPoliceStrobe)];
+    y = [self toggle:@"🌈  Gökkuşağı Far / Neon Işıklar" sub:@"Araç far ve ışıklarını akıcı gökkuşağı renginde yakar" key:@"neonlights" atY:y action:@selector(tapNeonLights)];
+    y = [self toggle:@"⚠️  Senkronize Dörtlü Flaşör" sub:@"Dörtlü sinyalleri herkesin göreceği şekilde yakar" key:@"hazardlights" atY:y action:@selector(tapHazardLights)];
+    y = [self toggle:@"🔥  Sürekli Sarı Balata" sub:@"Fren yapmadan diskleri sürekli kızgın gösterir" key:@"brakeglow" atY:y action:@selector(tapBrakeGlow)];
+    y = [self toggle:@"🔊  Otomatik Havalı Korna" sub:@"Ritmik havalı korna çalar (herkese duyulur)" key:@"autohorn" atY:y action:@selector(tapAutoHorn)];
+    y = [self toggle:@"💥  Gerçek Pops & Bangs Sesi" sub:@"MufflerCrackleRandom %100 patlatma + 0 gecikme" key:@"realpopsbangs" atY:y action:@selector(tapRealPopsBangs)];
+    y = [self toggle:@"🌈  RGB Egzoz Alevi" sub:@"Egzoz alev rengini gökkuşağı yapar" key:@"rgbexhaust" atY:y action:@selector(tapRgbExhaust)];
+    y = [self toggle:@"🔥  Egzoz Alevi Sürekli" sub:@"Gaz bırakmada sürekli egzoz alevi (flameOnCutOff)" key:@"exhaustflame" atY:y action:@selector(tapExhaustFlame)];
+    y = [self actionRow:@"🔊  Süperşarj / Turbo / Şanzıman Sesi" color:C_ON atY:y action:@selector(v16EngineAudioMenu)];
+
+    // ========================================================================
+    // 6) 👑 TROLL & DİĞER OYUNCULARA UYGULA
+    // ========================================================================
+    y = [self header:@"👑  TROLL & DİĞER OYUNCULAR" atY:y];
+    y = [self actionRow:@"🦖  Başkasının / Herkesin Araba Boyutunu Değiştir" color:C_RED atY:y action:@selector(v18RemoteScaleMenu)];
+    y = [self actionRow:@"🙃  Başkasının / Herkesin Arabasını Ters Çevir 180°" color:C_RED atY:y action:@selector(v18RemoteFlipMenu)];
+    y = [self actionRow:@"👻  Başkasının / Herkesin Aracında Respawn Hayalet" color:C_GOLD atY:y action:@selector(v18RemoteGhostMenu)];
+    y = [self actionRow:@"🔥  Başkasının / Herkesin Plakasını Bas (Zipper)" color:C_RED atY:y action:@selector(v19RemotePlateZipperMenu)];
+    y = [self toggle:@"🔄  Sahne Değişince Oto-Plaka Bas" sub:@"Harita değişip araçlar doğunca herkese otomatik plaka basar" key:@"autoremoteplate" atY:y action:@selector(tapAutoRemotePlateScene)];
+    y = [self actionRow:@"🎨  Başkasının / Herkesin Plaka & Tuning'ini Değiştir" color:C_GOLD atY:y action:@selector(v18RemoteTuningMenu)];
+    y = [self actionRow:@"🚗  Aracını Ona Ver (Senin Aracın Onda Olsun)" color:C_GOLD atY:y action:@selector(copyCarPick)];
+    y = [self actionRow:@"🚀  Oyuncuyu Zıplat / Fırlat / Uzaya At" color:C_RED atY:y action:@selector(launchPlayerPick)];
+    y = [self actionRow:@"🔒  Sürekli Fırlat / Kilit (Seç — Aç/Kapa)" color:C_RED atY:y action:@selector(lockLaunchPick)];
+    y = [self actionRow:@"🌪️  Herkesi Fırlat (Mass — Tek Tuş)" color:C_RED atY:y action:@selector(massLaunch)];
+    y = [self actionRow:@"🧲  Oyuncuyu Sana Çek (Yanına Işınla)" color:C_RED atY:y action:@selector(pullPlayerPick)];
+    y = [self actionRow:@"🧲  Herkesi Bana Çek (Mass — Tek Tuş)" color:C_RED atY:y action:@selector(massPull)];
+    y = [self actionRow:@"❄️  Oyuncuyu Dondur / Yerinde Kilitle" color:C_RED atY:y action:@selector(freezePlayerPick)];
+    y = [self actionRow:@"🧊  Herkesi Dondur (Tüm Oda — Aç/Kapa)" color:C_RED atY:y action:@selector(massFreezeToggle)];
+    y = [self actionRow:@"🎯  Oyuncuyu Oto-Takip (Yanında Tut)" color:C_RED atY:y action:@selector(followPlayerPick)];
+    y = [self actionRow:@"🔄  Oyuncuyla Yer Değiştir" color:C_RED atY:y action:@selector(swapPlayerPick)];
+    y = [self actionRow:@"🎢  Oyuncuyu Fırlatıp-Getir (Yo-Yo)" color:C_RED atY:y action:@selector(yoyoPlayerPick)];
+    y = [self actionRow:@"🧲  Mıknatıs Yörünge / Magnet Orbit" color:C_RED atY:y action:@selector(v15MagnetOrbitMenu)];
+    y = [self actionRow:@"📍  Troll Hedef Konumu Kaydet" color:C_GOLD atY:y action:@selector(griefSavePos)];
+    y = [self actionRow:@"🎯  Oyuncuyu Troll Konumuna Işınla" color:C_RED atY:y action:@selector(teleportToSavedPick)];
+    y = [self actionRow:@"🧲  Herkesi Troll Konumuna Topla" color:C_RED atY:y action:@selector(massGatherSaved)];
+    y = [self actionRow:@"🚧  Trafik Fırlat (Önüne Trafik Aracı)" color:C_RED atY:y action:@selector(trafficStrike)];
+    y = [self actionRow:@"🏷️  Başkasının İsmini Değiştir (Seç)" color:C_RED atY:y action:@selector(changeNamePick)];
+    y = [self actionRow:@"🏁  Oyuncuyu Zorla Kazandır (Seç)" color:C_RED atY:y action:@selector(forceWinPick)];
+    y = [self actionRow:@"💣  Oda Patlatma (Odadakileri Düşür)" color:C_RED atY:y action:@selector(tapRoomExplode)];
+    y = [self actionRow:@"🧬  Photon Property Enjektörü (Gelişmiş)" color:C_RED atY:y action:@selector(injectPropertyPick)];
+
+    // ========================================================================
+    // 7) 🚦 TRAFİK, HARİTA & DÜNYA
+    // ========================================================================
+    y = [self header:@"🚦  TRAFİK, HARİTA & DÜNYA" atY:y];
+    y = [self actionRow:@"🚦  Toplu Trafik (Barikat / Konvoy / Yağmur)" color:C_GOLD atY:y action:@selector(v15BatchTrafficMenu)];
+    y = [self toggle:@"🚗  Trafik Dursun" sub:@"Tüm trafik araçlarını yerinde durdurur" key:@"notraffic" atY:y action:@selector(tapNoTraffic)];
     y = [self actionRow:@"🚦  Trafik Yoğunluğu (Boş / Normal / Kalabalık)" color:C_ON atY:y action:@selector(setTrafficDensity)];
     y = [self actionRow:@"🧹  Odadaki Trafiği Sil (Herkeste)" color:C_GOLD atY:y action:@selector(syncClearTraffic)];
     y = [self actionRow:@"🚘  Trafik Aracı Bas (Herkeste)" color:C_GOLD atY:y action:@selector(syncSpawnTrafficPick)];
-    y = [self actionRow:@"🏆  Combo/Skor Şişir (yarışta bas)" color:C_GOLD atY:y action:@selector(boostScore)];
-    self.plateBtn = [self actionButtonRow:&y];
-    [self.plateBtn addTarget:self action:@selector(editPlate) forControlEvents:UIControlEventTouchUpInside];
-    y = [self actionRow:@"Sunucudan Rastgele Plaka Al" color:C_ON atY:y action:@selector(spinServerPlate)];
-    y = [self actionRow:@"🔰  Özel Plaka — HERKESTE Göster (yaz + yayınla)" color:C_GOLD atY:y action:@selector(setServerPlate)];
-    y = [self actionRow:@"🎭  Başkasının Plakası (SADECE SENDE — herkeste olmaz)" color:C_ON atY:y action:@selector(hijackPlatePick)];
-    y = [self actionRow:@"🏷️  Başkasının İsmini Değiştir (Seç — deneysel)" color:C_RED atY:y action:@selector(changeNamePick)];   // v114.95
-    y = [self actionRow:@"🚀  Oyuncuyu Zıplat/Fırlat (Seç — zıpla/fırlat/uzaya)" color:C_RED atY:y action:@selector(launchPlayerPick)];
-    y = [self actionRow:@"🧲  Oyuncuyu Sana Çek (yanına ışınla)" color:C_RED atY:y action:@selector(pullPlayerPick)];
-    y = [self actionRow:@"🧲  Herkesi Bana Çek (Mass — tek tuş)" color:C_RED atY:y action:@selector(massPull)];   // v114.90
-    y = [self actionRow:@"❄️  Oyuncuyu Dondur / Yerinde Kilitle" color:C_RED atY:y action:@selector(freezePlayerPick)];   // v114.92
-    y = [self actionRow:@"🧲  Herkesi Kayıtlı Konuma Topla" color:C_RED atY:y action:@selector(massGatherSaved)];   // v114.92
-    y = [self actionRow:@"🎯  Oyuncuyu Oto-Takip (yanında tut)" color:C_RED atY:y action:@selector(followPlayerPick)];   // v114.93
-    y = [self actionRow:@"🔄  Oyuncuyla Yer Değiştir" color:C_RED atY:y action:@selector(swapPlayerPick)];   // v114.93
-    y = [self actionRow:@"🧊  Herkesi Dondur (tüm oda — toggle)" color:C_RED atY:y action:@selector(massFreezeToggle)];   // v114.94
-    y = [self actionRow:@"🎢  Oyuncuyu Fırlatıp-Getir (yo-yo)" color:C_RED atY:y action:@selector(yoyoPlayerPick)];   // v114.94
-    y = [self actionRow:@"🌪️  Herkesi Fırlat (Mass — tek tuş)" color:C_RED atY:y action:@selector(massLaunch)];
-    y = [self actionRow:@"📍  Konum Kaydet (buraya ışınlamak için)" color:C_GOLD atY:y action:@selector(griefSavePos)];
-    y = [self actionRow:@"🎯  Oyuncuyu Kaydedilen Konuma Işınla (Seç)" color:C_RED atY:y action:@selector(teleportToSavedPick)];
-    y = [self actionRow:@"🔒  Sürekli Fırlat / Kilit (Seç — aç/kapa)" color:C_RED atY:y action:@selector(lockLaunchPick)];
-    y = [self actionRow:@"🏁  Oyuncuyu Zorla Kazandır (Seç — deneysel)" color:C_RED atY:y action:@selector(forceWinPick)];
-    y = [self actionRow:@"🎭  Aracı Çal/Klonla (ONUN aracı SENDE olsun)" color:C_GOLD atY:y action:@selector(stealCarPick)];
-    y = [self actionRow:@"🚗  Aracını Ona Ver (SENİN aracın ONDA olsun)" color:C_GOLD atY:y action:@selector(copyCarPick)];
-    y = [self actionRow:@"🏷️  Sunucu İsmi Değiştir (herkes görür)" color:C_GOLD atY:y action:@selector(officialNicknameEveryone)];
-    y = [self actionRow:@"🏆  Anında Kazan (yarışı bitir + ödül)" color:C_ON atY:y action:@selector(instantWin)];
-    y = [self actionRow:@"🚧  Trafik Fırlat (önüne trafik aracı — deneysel)" color:C_RED atY:y action:@selector(trafficStrike)];
-    // v114.61: 'Oyuncunun Aracını Ele Geçir' SILINDI (calismiyor - kullanici istegi)
-    y = [self actionRow:@"🛞  Jant Modeli Değiştir (tuner — herkeste)" color:C_ON atY:y action:@selector(cycleWheels)];
-    y = [self actionRow:@"🛢️  Lastik Değiştir (tuner — herkeste)" color:C_ON atY:y action:@selector(cycleTire)];
+    y = [self actionRow:@"🚘  Tüm Trafik Araçlarına Plakanı Bas" color:C_GOLD atY:y action:@selector(v16TrafficPlatesPrompt)];
+    y = [self toggle:@"🚧  Highway Bariyer Korumasını Kapat" sub:@"Bariyerden geri sekme korumasını kaldırır" key:@"nobarrierprot" atY:y action:@selector(tapNoBarrierProt)];
+    y = [self toggle:@"🚘  Highway Sahte Karşı Trafiği Kapat" sub:@"Sahte karşı şerit trafiğini kapatır" key:@"nofaketraffic" atY:y action:@selector(tapNoFakeTraffic)];
+    y = [self toggle:@"🗺️  Tüm Haritaların Kilidini Aç" sub:@"Mesafe (KM) kilitli tüm haritaları açar" key:@"unlockallmaps" atY:y action:@selector(tapUnlockAllMaps)];
+    y = [self actionRow:@"⛈️  Odadaki Herkeste Yağmur & Gece/Gündüz" color:C_ON atY:y action:@selector(v18RoomWeatherMenu)];
+    y = [self actionRow:@"🌤️  Hava Durumu & Zaman Seç (Yerel)" color:C_ON atY:y action:@selector(changeWeatherOnly)];
+    y = [self actionRow:@"⛈️  Şimşek Fırtınası / THOR" color:C_CYAN atY:y action:@selector(v15ThunderstormMenu)];
+    y = [self toggle:@"💧  Islak Ayna Asfalt" sub:@"Güneşliyken bile asfaltı ıslak ayna gibi parlatır" key:@"wetasphalt" atY:y action:@selector(tapWetAsphalt)];
+    y = [self toggle:@"🌧️  Kamera Lensi Yağmur Damlası" sub:@"Ekrana sinematik su damlası efekti ekler" key:@"lensrain" atY:y action:@selector(tapLensRain)];
 
-    // v102: 6 yeni ozellik
-    y = [self toggle:@"✨  Emissive Parlak Boya" sub:@"Aracın materyallerini HDR sarı-turuncu parlak yapar" key:@"emissive" atY:y action:@selector(tapEmissivePaint)];
-    y = [self toggle:@"🔥  Egzoz Alev Sürekli" sub:@"RCCP_Exhaust.flameOnCutOff=true" key:@"exhaustflame" atY:y action:@selector(tapExhaustFlame)];
-    // v114.61: 'Parça Sök & Fırlat' + 'Herkesi Sana Teleport' + 'Yabancı Aracı Ele Geçir' SILINDI (calismiyor)
-    y = [self actionRow:@"✏️  Selektor Hizi Ayarla" color:C_CYAN atY:y action:@selector(editSelektorSpeed)];
-    y = [self actionRow:@"\U0001F53C  ZIPLA (bas)" color:C_ON atY:y action:@selector(jumpTap)];
-    y = [self actionRow:@"\U0001F680  Hiz Patlamasi (boost)" color:C_ON atY:y action:@selector(boostTap)];
-    y = [self actionRow:@"\U0001F9CA  Araci Dondur (anlik dur)" color:C_CYAN atY:y action:@selector(freezeTap)];
-    y = [self actionRow:@"\U0001F53C  Yukari Isinlan (takildinca)" color:C_CYAN atY:y action:@selector(teleportUp)];
-    y = [self actionRow:@"➡️  Ileri Isinlan (+50)" color:C_CYAN atY:y action:@selector(teleportForward)];
-    y = [self actionRow:@"\U0001F4CD  Konum Kaydet" color:C_GOLD atY:y action:@selector(saveTeleportPos)];
-    y = [self actionRow:@"\U0001F680  Kayitli Konuma Isinlan" color:C_GOLD atY:y action:@selector(teleportSaved)];
-    y = [self actionRow:@"\U0001F3AF  Oyuncuya Isinlan (yanina git)" color:C_ON atY:y action:@selector(teleportToPlayer)];
-    // v114.61: 'Oyuncuyu Yanima Cek (RPC)' SILINDI (calismiyor)
+    // ========================================================================
+    // 8) 🎥 KAMERA, PERFORMANS & GRAFİK
+    // ========================================================================
+    y = [self header:@"🎥  KAMERA, PERFORMANS & GRAFİK" atY:y];
+    y = [self actionRow:@"🖥️  Extreme Grafik (120FPS) & FPS Debugger" color:C_ON atY:y action:@selector(v15GraphicsFpsMenu)];
+    y = [self actionRow:@"👁️  Canlı Oyuncu İzle / Spectate" color:C_GOLD atY:y action:@selector(v15SpectatePlayerMenu)];
+    y = [self actionRow:@"🎥  Gizli Kamera Modları (Tekerlek / Sinematik / GTA)" color:C_GOLD atY:y action:@selector(v17HiddenCameraMenu)];
+    y = [self toggle:@"🧘  Kamera Sarsıntısını Kapat" sub:@"Yüksek hızda kamera titremesini kapatır" key:@"nocamshake" atY:y action:@selector(tapNoCamShake)];
+    y = [self actionRow:@"⏱️  0–100 km/h Drag Kronometresi" color:C_ON atY:y action:@selector(v15ZeroTo100Menu)];
+    y = [self actionRow:@"📊  Canlı Araç Fizik Telemetrisi" color:C_CYAN atY:y action:@selector(v17LiveTelemetry)];
+    y = [self actionRow:@"📱  Cihaz Donanım / RAM Bilgisi" color:C_CYAN atY:y action:@selector(v16DeviceInfo)];
 
-    y = [self header:@"\U0001F4AC  CHAT" atY:y];
-    y = [self actionRow:@"💬  AI'ye Dogrudan Soru Sor (Pencereden)" color:C_GOLD atY:y action:@selector(askAiDirect)];
+    // ========================================================================
+    // 9) 💬 SOHBET, İSİM & EĞLENCE
+    // ========================================================================
+    y = [self header:@"💬  SOHBET, İSİM & EĞLENCE" atY:y];
+    self.nameBtn = [self actionButtonRow:&y];
+    [self.nameBtn setTitle:@"\U0001F4DB  İsim Değiştir" forState:UIControlStateNormal];
+    [self.nameBtn setTitleColor:C_CYAN forState:UIControlStateNormal];
+    [self.nameBtn addTarget:self action:@selector(changeName) forControlEvents:UIControlEventTouchUpInside];
+    y = [self actionRow:@"🏷️  Sunucu İsmi Değiştir (Herkes Görür)" color:C_GOLD atY:y action:@selector(officialNicknameEveryone)];
+    y = [self actionRow:@"🌈  Renkli 3D İsimlik (Herkeste NameTag)" color:C_ON atY:y action:@selector(coloredNameTagMenu)];
+    y = [self actionRow:@"\U0001F3AD  İsim Hileleri (Rozet / Görünmez / Kayan)" color:C_GOLD atY:y action:@selector(nameTricks)];
+    y = [self actionRow:@"🧍  Sürücü Avatar Modları (Gizli / Koca / T-Pose)" color:C_CYAN atY:y action:@selector(v15AvatarDriverMenu)];
+    y = [self actionRow:@"💬  AI'ye Doğrudan Soru Sor" color:C_GOLD atY:y action:@selector(askAiDirect)];
     y = [self actionRow:@"🤖  AI Bot Kurulumu (Grok / Groq)" color:C_ON atY:y action:@selector(editAiApiKey)];
-    y = [self toggle:@"💬  AI Sohbet Modu" sub:@"/ai olmadan sadece 'AI', 'bot' veya 'Grok' hitaplarina cevap verir" key:@"aichat" atY:y action:@selector(tapAiChatMode)];
-    y = [self actionRow:@"🔓  HACKER AI: chat'e /hack <istek> yaz" color:C_RED atY:y action:@selector(showHackerAiInfo)];
-    y = [self toggle:@"\U0001F4E2  Chat Spam" sub:@"50ms araligla mesaj" key:@"chatspam" atY:y action:@selector(tapChatSpam)];
-    y = [self actionRow:@"✏️  Spam Yazisini Duzenle" color:C_CYAN atY:y action:@selector(editSpam)];
+    y = [self toggle:@"💬  AI Sohbet Modu" sub:@"/ai olmadan 'AI', 'bot' veya 'Grok' hitaplarına cevap verir" key:@"aichat" atY:y action:@selector(tapAiChatMode)];
+    y = [self actionRow:@"🔓  Hacker AI (/hack <istek>)" color:C_RED atY:y action:@selector(showHackerAiInfo)];
+    y = [self toggle:@"\U0001F4E2  Chat Spam" sub:@"50ms aralıkla mesaj gönderir" key:@"chatspam" atY:y action:@selector(tapChatSpam)];
+    y = [self actionRow:@"✏️  Spam Yazısını Düzenle" color:C_CYAN atY:y action:@selector(editSpam)];
     {
         UIView *ssrow = [[UIView alloc] initWithFrame:CGRectMake(12,y,pw-24,44)];
         ssrow.backgroundColor = C_CARD; ssrow.layer.cornerRadius = 12;
+        ssrow.layer.borderWidth = 1.0; ssrow.layer.borderColor = C_BORDER.CGColor;
         UIButton *ssb = [UIButton buttonWithType:UIButtonTypeSystem];
         ssb.frame = CGRectMake(0,0,pw-24,44);
         NSArray *nm = @[@"Duz", @"Cerceveli", @"Semboller", @"Renkli", @"Gokkusagi", @"Buyuk+Renk", @"Cerceve+Renk"];
@@ -10662,44 +10771,48 @@ static UIViewController* few1n_topVC(void) {
         [ssb addTarget:self action:@selector(pickSpamStyle:) forControlEvents:UIControlEventTouchUpInside];
         [ssrow addSubview:ssb];
         [self.contentView addSubview:ssrow];
+        objc_setAssociatedObject(ssrow, "adv", @(52.0), OBJC_ASSOCIATION_RETAIN);
         y += 52;
     }
-    y = [self toggle:@"\U0001F3AC  ASCII Animasyon Spam" sub:@"Kare kare animasyon chate" key:@"asciianim" atY:y action:@selector(tapAsciiAnim)];
+    y = [self toggle:@"\U0001F3AC  ASCII Animasyon Spam" sub:@"Kare kare animasyon chate yazar" key:@"asciianim" atY:y action:@selector(tapAsciiAnim)];
     {
         UIView *arow = [[UIView alloc] initWithFrame:CGRectMake(12,y,pw-24,44)];
         arow.backgroundColor = C_CARD; arow.layer.cornerRadius = 12;
+        arow.layer.borderWidth = 1.0; arow.layer.borderColor = C_BORDER.CGColor;
         UIButton *ab = [UIButton buttonWithType:UIButtonTypeSystem];
         ab.frame = CGRectMake(0,0,pw-24,44);
-        [ab setTitle:[NSString stringWithFormat:@"\U0001F3AC Animasyon Sec (%d/%d)", asciiAnimIndex + 1, (int)asciiAnims().count] forState:UIControlStateNormal];
+        [ab setTitle:[NSString stringWithFormat:@"\U0001F3AC Animasyon Seç (%d/%d)", asciiAnimIndex + 1, (int)asciiAnims().count] forState:UIControlStateNormal];
         [ab setTitleColor:C_ACCENT forState:UIControlStateNormal];
         ab.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
         [ab addTarget:self action:@selector(pickAsciiAnim:) forControlEvents:UIControlEventTouchUpInside];
         [arow addSubview:ab];
         [self.contentView addSubview:arow];
+        objc_setAssociatedObject(arow, "adv", @(52.0), OBJC_ASSOCIATION_RETAIN);
         y += 52;
     }
-    // YENI: GIF -> ASCII (cihaz uzerinde cevirir, harici API yok)
     {
         UIView *grow = [[UIView alloc] initWithFrame:CGRectMake(12,y,pw-24,44)];
         grow.backgroundColor = C_CARD; grow.layer.cornerRadius = 12;
+        grow.layer.borderWidth = 1.0; grow.layer.borderColor = C_BORDER.CGColor;
         UIButton *gb = [UIButton buttonWithType:UIButtonTypeSystem];
         gb.frame = CGRectMake(0,0,pw-24,44);
         NSString *snm = (g_gifCols<=16)?@"Kucuk (16)":(g_gifCols<=24)?@"Orta (24)":(g_gifCols<=32)?@"Buyuk (32)":@"Dev (40)";
-        [gb setTitle:[NSString stringWithFormat:@"\U0001F4D0 GIF ASCII Olcu: %@", snm] forState:UIControlStateNormal];
+        [gb setTitle:[NSString stringWithFormat:@"\U0001F4D0 GIF ASCII Ölçü: %@", snm] forState:UIControlStateNormal];
         [gb setTitleColor:C_ACCENT forState:UIControlStateNormal];
         gb.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
         [gb addTarget:self action:@selector(pickGifSize:) forControlEvents:UIControlEventTouchUpInside];
         [grow addSubview:gb];
         [self.contentView addSubview:grow];
+        objc_setAssociatedObject(grow, "adv", @(52.0), OBJC_ASSOCIATION_RETAIN);
         y += 52;
     }
-    y = [self actionRow:@"📂  GIF/Resim Yukle → ASCII'ye Cevir" color:C_ON atY:y action:@selector(pickGifForAscii)];
-    y = [self actionRow:@"▶️  GIF'i Chatte Oynat (baslat/durdur)" color:C_ACCENT atY:y action:@selector(playGifAscii)];
-    // YENI: Hacker Chat Modlari
-    y = [self toggle:@"🌐  Evrensel Chat (Herkeste Özel Font)" sub:@"Filtresiz: Modsuz oyuncuların ekranında bile kalın hacker fontu ve renkli rozetlerle görünür" key:@"universalchat" atY:y action:@selector(tapUniversalChat)];
+    y = [self actionRow:@"📂  GIF/Resim Yükle → ASCII'ye Çevir" color:C_ON atY:y action:@selector(pickGifForAscii)];
+    y = [self actionRow:@"▶️  GIF'i Chatte Oynat (Başlat/Durdur)" color:C_ACCENT atY:y action:@selector(playGifAscii)];
+    y = [self toggle:@"🌐  Evrensel Chat (Herkeste Özel Font)" sub:@"Modsuz oyuncularda bile kalın font ve rozetle görünür" key:@"universalchat" atY:y action:@selector(tapUniversalChat)];
     {
         UIView *urow = [[UIView alloc] initWithFrame:CGRectMake(12,y,pw-24,44)];
         urow.backgroundColor = C_CARD; urow.layer.cornerRadius = 12;
+        urow.layer.borderWidth = 1.0; urow.layer.borderColor = C_BORDER.CGColor;
         UIButton *ub = [UIButton buttonWithType:UIButtonTypeSystem];
         ub.frame = CGRectMake(0,0,pw-24,44);
         NSArray *unm = @[@"⚡ Sans-Bold", @"🔥 Neon Hollow", @"👑 Serif-Bold", @"【★】Fullwidth", @"░▒▓ Siber Bar", @"╔═╗ Cyber Çerçeve", @"🔴🟡🔵 Renkli Rozet"];
@@ -10709,6 +10822,7 @@ static UIViewController* few1n_topVC(void) {
         [ub addTarget:self action:@selector(pickUniversalChatStyle:) forControlEvents:UIControlEventTouchUpInside];
         [urow addSubview:ub];
         [self.contentView addSubview:urow];
+        objc_setAssociatedObject(urow, "adv", @(52.0), OBJC_ASSOCIATION_RETAIN);
         y += 52;
     }
     y = [self actionRow:@"💬  Evrensel Mesaj Gönder (Herkeste Görünür)" color:C_ON atY:y action:@selector(sendUniversalChatMsg)];
@@ -10716,158 +10830,42 @@ static UIViewController* few1n_topVC(void) {
     y = [self actionRow:@"🔥  Herkeste Renkli Chat (Seç / Sıfırla)" color:C_GOLD atY:y action:@selector(pickEveryoneChatColor)];
     y = [self actionRow:@"🎨  Renkli Mesaj Gönder (Anlık)" color:C_ON atY:y action:@selector(sendColoredChat)];
     y = [self actionRow:@"🖌️  Chat & Spam Rengi Seç (HEX)" color:C_CYAN atY:y action:@selector(pickSpamColor)];
-    y = [self toggle:@"🟢  Matrix Chat Modu" sub:@"Mesajlarin yesil sistem stili" key:@"matrixchat" atY:y action:@selector(tapMatrixChat)];
-    y = [self toggle:@"💀  Glitch Chat Modu" sub:@"Mesajlarin mor/root stili" key:@"glitchchat" atY:y action:@selector(tapGlitchChat)];
-    // YENI: mod'dan yaz -> stilde gonder (hook gerektirmez, her zaman calisir)
-    y = [self actionRow:@"🟢  Matrix Mesaji Gonder (yaz→stil)" color:C_ON atY:y action:@selector(sendMatrixMsg)];
-    y = [self actionRow:@"💀  Glitch Mesaji Gonder (yaz→stil)" color:C_ON atY:y action:@selector(sendGlitchMsg)];
-    y = [self actionRow:@"🌧  Emoji Yagmuru (oyun sprite'lari)" color:C_ACCENT atY:y action:@selector(emojiRain)];
-    y = [self actionRow:@"🧪  Emoji Test (0-29 hangisi gecerli?)" color:C_CYAN atY:y action:@selector(emojiSpriteTest)];
-    y = [self toggle:@"👋  Otomatik Karsilama" sub:@"Odaya girince otomatik mesaj at" key:@"autogreet" atY:y action:@selector(tapAutoGreet)];
-    y = [self actionRow:@"✏️  Karsilama Mesajini Duzenle" color:C_CYAN atY:y action:@selector(editGreet)];
-    y = [self actionRow:@"📋  Hacker Chat Sablonu Gonder" color:C_RED atY:y action:@selector(sendChatTemplate)];
+    y = [self toggle:@"🟢  Matrix Chat Modu" sub:@"Mesajların yeşil sistem stili" key:@"matrixchat" atY:y action:@selector(tapMatrixChat)];
+    y = [self toggle:@"💀  Glitch Chat Modu" sub:@"Mesajların mor/root stili" key:@"glitchchat" atY:y action:@selector(tapGlitchChat)];
+    y = [self actionRow:@"🟢  Matrix Mesajı Gönder" color:C_ON atY:y action:@selector(sendMatrixMsg)];
+    y = [self actionRow:@"💀  Glitch Mesajı Gönder" color:C_ON atY:y action:@selector(sendGlitchMsg)];
+    y = [self actionRow:@"🌧  Emoji Yağmuru" color:C_ACCENT atY:y action:@selector(emojiRain)];
+    y = [self toggle:@"👋  Otomatik Karşılama" sub:@"Odaya girince otomatik mesaj atar" key:@"autogreet" atY:y action:@selector(tapAutoGreet)];
+    y = [self actionRow:@"✏️  Karşılama Mesajını Düzenle" color:C_CYAN atY:y action:@selector(editGreet)];
+    y = [self actionRow:@"📋  Hacker Chat Şablonu Gönder" color:C_RED atY:y action:@selector(sendChatTemplate)];
+    y = [self actionRow:@"\U0001F50D  Şarkı Ara (İnternetten Altyazı)" color:C_ON atY:y action:@selector(fetchLyricsByName)];
+    y = [self toggle:@"▶️  Şarkı Sözünü Başlat" sub:@"Her satırı sırayla chate yazar" key:@"lyrics" atY:y action:@selector(tapLyrics)];
+    y = [self actionRow:@"✏️  Elle Şarkı Sözü Gir" color:C_CYAN atY:y action:@selector(editLyrics)];
+    y = [self actionRow:@"⏱️  Şarkı Satır Aralığı Ayarla" color:C_CYAN atY:y action:@selector(editLyricsInterval)];
+    y = [self toggle:@"\U0001F501  Şarkı Bitince Başa Sar" sub:@"Şarkı sözünü döngüde tekrarlar" key:@"lyricsLoop" atY:y action:@selector(tapLyricsLoop)];
 
-    y = [self header:@"\U0001F3B5  SARKI SOZU (altyazi)" atY:y];
-    y = [self actionRow:@"\U0001F50D  Sarki Ara (internetten getir)" color:C_ON atY:y action:@selector(fetchLyricsByName)];
-    y = [self toggle:@"▶️  Sarki Sozunu Baslat" sub:@"Her satiri sirayla chate yazar" key:@"lyrics" atY:y action:@selector(tapLyrics)];
-    y = [self actionRow:@"✏️  Elle Sarki Sozu Gir (cok satir)" color:C_CYAN atY:y action:@selector(editLyrics)];
-    y = [self actionRow:@"⏱️  Satir Araligi Ayarla" color:C_CYAN atY:y action:@selector(editLyricsInterval)];
-    y = [self toggle:@"\U0001F501  Bitince Basa Sar" sub:@"Sarki sozunu tekrarla" key:@"lyricsLoop" atY:y action:@selector(tapLyricsLoop)];
-
-
-    y = [self header:@"\U0001F4DB  OYUNCU" atY:y];
-    self.nameBtn = [self actionButtonRow:&y];
-    [self.nameBtn setTitle:@"\U0001F4DB  Isim Degistir" forState:UIControlStateNormal];
-    [self.nameBtn setTitleColor:C_CYAN forState:UIControlStateNormal];
-    [self.nameBtn addTarget:self action:@selector(changeName) forControlEvents:UIControlEventTouchUpInside];
-    y = [self actionRow:@"🌈  Renkli 3D İsimlik (Herkeste Renkli NameTag)" color:C_ON atY:y action:@selector(coloredNameTagMenu)];
-    y = [self actionRow:@"\U0001F3AD  Isim Hileleri (rozet/gorunmez/kayan)" color:C_GOLD atY:y action:@selector(nameTricks)];
-
-    y = [self header:@"\U0001F511  ODA" atY:y];
-    y = [self actionRow:@"🚪  Canlı Odalara Gir (Dolu Oda Bypass & Liste)" color:C_ON atY:y action:@selector(joinRoomByName)];
-    y = [self toggle:@"🔓  Şifreli Oda Oto-Doldur" sub:@"Şifreli odaya girerken şifreyi otomatik doldur. Kapatırsan elle girersin (crash olursa kapat)." key:@"bypass" atY:y action:@selector(tapBypass)];
-    y = [self actionRow:@"🌐  TOPLU SUNUCU GİZLE (gir→master→gizle→çık)" color:C_RED atY:y action:@selector(pickRoomsServerHide)];
-    y = [self actionRow:@"🏡  Gelişmiş Özel Oda Kur (Çöl, Saat, Drift, 31 Kişi)" color:C_ON atY:y action:@selector(createAdvancedCustomRoom)];
-    y = [self actionRow:@"🏠  Normal Oda Kur (isim yaz — deneysel)" color:C_ON atY:y action:@selector(createNormalRoom)];
-    y = [self actionRow:@"📈  Bu Odayı Büyüt (önce normal oda kur→gir→bas)" color:C_ON atY:y action:@selector(setRoomMax)];
-    y = [self actionRow:@"🔒  Odayı Kilitle/Aç (IsOpen)" color:C_ON atY:y action:@selector(tapRoomLock)];
-    y = [self actionRow:@"👻  Görünmez/Görünür (IsVisible)" color:C_ON atY:y action:@selector(tapRoomHide)];
-    y = [self actionRow:@"🔑  Oda Şifresi Belirle" color:C_ON atY:y action:@selector(tapRoomPassword)];
-    {
-        UIView *rmrow = [[UIView alloc] initWithFrame:CGRectMake(12,y,pw-24,44)];
-        rmrow.backgroundColor = C_CARD; rmrow.layer.cornerRadius = 12;
-        UIButton *rmb = [UIButton buttonWithType:UIButtonTypeSystem];
-        rmb.frame = CGRectMake(0,0,pw-24,44);
-        [rmb setTitle:[NSString stringWithFormat:@"\U0001F465 Oda Max Oyuncu: %d", roomMaxPlayers] forState:UIControlStateNormal];
-        [rmb setTitleColor:C_ACCENT forState:UIControlStateNormal];
-        rmb.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-        [rmb addTarget:self action:@selector(pickRoomMax:) forControlEvents:UIControlEventTouchUpInside];
-        [rmrow addSubview:rmb];
-        [self.contentView addSubview:rmrow];
-        y += 52;
-    }
-    y = [self actionRow:@"\U0001F513  Oda Sifrelerini Goster (il2cpp)" color:C_ON atY:y action:@selector(showRoomPasswords)];
-    y = [self actionRow:@"\U0001F465  Odadaki Oyuncular (isim kopyala)" color:C_CYAN atY:y action:@selector(showPlayers)];
-    y = [self actionRow:@"\U0001F441  Odaya Goz At (isimsiz anlik gir-cik)" color:C_GOLD atY:y action:@selector(peekRoom)];
-    y = [self actionRow:@"👑  Oda Master Ol" color:C_GOLD atY:y action:@selector(tapRoomMaster)];
-    y = [self actionRow:[NSString stringWithFormat:@"⚙️  Master Claim %@ (v70 modu)", isMasterClaimDisabled ? @"KAPALI ✅" : @"ACIK ⚠️"] color:C_CYAN atY:y action:@selector(toggleMasterClaim)];
-    y = [self toggle:@"🤖  Otomatik Master" sub:@"Master gidince aninda geri al" key:@"automaster" atY:y action:@selector(tapAutoMaster)];
-    y = [self toggle:@"🛡️  Anti-Kick" sub:@"Kicklenirsen odaya otomatik geri gir + master ol" key:@"antikick" atY:y action:@selector(tapAntiKick)];
-    y = [self actionRow:@"⏱️  Oyun Hızı (TimeScale)" color:C_CYAN atY:y action:@selector(tapGameSpeed)];
-    y = [self actionRow:@"👑  GERÇEK Master Ol (harita için ÖNCE bas)" color:C_GOLD atY:y action:@selector(becomeRealMasterMap)];   // v114.89: geri geldi
-    y = [self actionRow:@"🗺️  Harita Değiştir (Y5 — çalışan)" color:C_GOLD atY:y action:@selector(mapListY5)];   // v114.87: sade Y5
-    // v114.61: 'Kişi Aracı Klonla' SILINDI (calismiyor)
-    y = [self actionRow:@"🌤️  Hava Durumu & Zaman Seç (Aktarmasız Canlı)" color:C_ON atY:y action:@selector(changeWeatherOnly)];
-    // Oda ismi degistirmek icin tek gercek yol: 🔄 Odayi Yeniden Olustur (asagida)
-    y = [self actionRow:@"👥  Odadayken Max Oyuncu Değiştir (2-100)" color:C_GOLD atY:y action:@selector(changeMaxPlayersInRoom)];
-    y = [self actionRow:@"🔄  Odayı YENİDEN OLUŞTUR (herkeste değişir)" color:C_RED atY:y action:@selector(recreateRoomWithNewName)];
-    y = [self actionRow:@"🔒  Odayı Kilitle / Aç (IsOpen Toggle)" color:C_GOLD atY:y action:@selector(tapRoomLock)];
-    y = [self actionRow:@"👁️  Odayı Gizle / Göster (IsVisible Toggle)" color:C_GOLD atY:y action:@selector(tapRoomHide)];
-    y = [self actionRow:@"\U0001F511  Oda Sifresi Koy / Kaldir" color:C_GOLD atY:y action:@selector(tapRoomPassword)];
-    // v114.61: 'ODAYI KAPAT' + 'Odadaki Herkesi At (Mass Kick)' SILINDI (calismiyor)
-    y = [self actionRow:@"🗳️  Normal Oylama Başlat (0sn Beklemesiz)" color:C_ON atY:y action:@selector(normalVoteKickPick)];
-    y = [self toggle:@"🗳️  Oylamayı Full Evet Yap (Oto 99+)" sub:@"Açıkken tüm oylamaları 99 EVET yapar ve onaylar" key:@"votekickyes" atY:y action:@selector(tapVoteKickFullYes)];
-    y = [self toggle:@"🕵️  Oylamayı Başlatanı Göster" sub:@"Oylama açılınca başlatan kişinin adını ekranda gösterir" key:@"votekicksnitch" atY:y action:@selector(tapVoteKickSnitch)];
-    y = [self toggle:@"🛡️  Anti-Report (Raporlayanı Göster)" sub:@"Gelen raporları engeller ve kimin attığını ekranda gösterir" key:@"antireport" atY:y action:@selector(tapAntiReport)];
-    y = [self actionRow:@"⚡  Aktif Oylamayı Anında 99 Evet Geçir" color:C_GOLD atY:y action:@selector(forceVoteKickFullYes)];
-    y = [self actionRow:@"🛡️  VoteKick Durumu (1.4.4 Kontrol)" color:C_CYAN atY:y action:@selector(voteKickDiagnostics)];
-    y = [self actionRow:@"🎯  Belirli Oyuncuyu At (Sec ve Kick)" color:C_RED atY:y action:@selector(nativeKickPick)];
-    y = [self actionRow:@"⚔️  Herkesi At (Mass Kick — master iken)" color:C_RED atY:y action:@selector(kickAllPlayers)];   // v115.0
-    y = [self actionRow:@"🧬  Photon Property Enjektörü (Seç — deneysel)" color:C_RED atY:y action:@selector(injectPropertyPick)];   // v115.0
-    y = [self actionRow:@"🚫  Ban Listesi (geri geleni otomatik at)" color:C_RED atY:y action:@selector(manageBans)];
-    // v114.61: 'HEDEFLİ BOMBA + CRASH' SILINDI (calismiyor)
-    y = [self actionRow:@"🆔  Oyuncu ID Listesi (ActorNumber + UserId)" color:C_ON atY:y action:@selector(showPlayerIDs)];
-    y = [self toggle:@"🕵️  İsim Değişikliği Takibi (Auto)" sub:@"ActorNumber -> NickName eşleşmesini izler, değişirse alert" key:@"nametrack" atY:y action:@selector(tapNameTrack)];
-    y = [self actionRow:@"✏️  Nickname ile At (Elle yaz)" color:C_GOLD atY:y action:@selector(nativeKickByName)];
-    y = [self actionRow:@"💣  Oda Patlatma (Odadakileri Düşür)" color:C_RED atY:y action:@selector(tapRoomExplode)];
-    // v114.61: 'Tüm Araçları Boya' + 'Kendi Rengin HERKESTE (PaintTuner yayını)' SILINDI (calismiyor)
-    y = [self actionRow:@"💿  Jant Rengi — HERKESTE" color:C_GOLD atY:y action:@selector(setRimColor)];
-    y = [self actionRow:@"✨  Krom Aç/Kapa — HERKESTE" color:C_GOLD atY:y action:@selector(setChromeMenu)];
-    y = [self actionRow:@"🪟  Cam Koyuluğu — HERKESTE" color:C_GOLD atY:y action:@selector(setGlassMenu)];
-    y = [self actionRow:@"🏎️  Stance / Kamber — HERKESTE" color:C_GOLD atY:y action:@selector(setStanceMenu)];
-    // v114.61: 'Gövde Parça HERKESTE' SILINDI (calismiyor)
-    y = [self actionRow:@"🏁  Bitiş Çizgisine Işınlan (deneysel)" color:C_ON atY:y action:@selector(finishTeleport)];
-    // v114.61: 'Exploit Ile Oda Kur (30 Yontem)' + 'Düz Özel İsimli Oda Kur' SILINDI (calismiyor)
-    y = [self actionRow:@"\U0001F4A5  300 ODA AC (tek tus, 0.02sn)" color:C_RED atY:y action:@selector(spam300Rooms)];
-    y = [self toggle:@"\U0001F4E5  Fake Oda Spam" sub:@"Kalici odalar birikir" key:@"roomspam" atY:y action:@selector(tapRoomSpam)];
-    y = [self toggle:@"\U0001F504  Surekli Mod" sub:@"Kapatana kadar spam" key:@"roomcont" atY:y action:@selector(tapRoomContinuous)];
-    y = [self actionRow:@"✏️  Oda Ismini Ayarla" color:C_CYAN atY:y action:@selector(editRoomName)];
-    y = [self actionRow:@"\U0001F4CA  Oda Sayisi (0=sinirsiz)" color:C_CYAN atY:y action:@selector(editRoomSpamCount)];
-    y = [self actionRow:@"⏱️  Oda Acik Kalma Suresi" color:C_CYAN atY:y action:@selector(editRoomTTL)];
-    y = [self actionRow:@"⏰  Spam Araligi" color:C_CYAN atY:y action:@selector(editRoomSpamInterval)];
-
-    y = [self header:@"\U0001F4B5  PARA (gecici - server kilitli)" atY:y];
-    y = [self toggle:@"\U0001F4B0  Yaris Odulunu Buyut" sub:@"Kazandikca sunucuya yazmayi dener" key:@"automoney" atY:y action:@selector(tapAutoMoney)];
+    // ========================================================================
+    // 10) 💵 PARA, YARIŞ & REKLAM ENGEL
+    // ========================================================================
+    y = [self header:@"\U0001F4B5  PARA, YARIŞ & REKLAM ENGEL" atY:y];
+    y = [self toggle:@"\U0001F6AB  Reklam Engelle" sub:@"Tüm reklamları engeller (AdMob/AppLovin/CAS/Unity)" key:@"adblock" atY:y action:@selector(tapAdBlock)];
+    y = [self actionRow:@"🏆  Anında Kazan (Yarışı Bitir + Ödül)" color:C_ON atY:y action:@selector(instantWin)];
+    y = [self actionRow:@"🏆  Combo / Skor Şişir (Yarışta Bas)" color:C_GOLD atY:y action:@selector(boostScore)];
+    y = [self actionRow:@"🏁  Bitiş Çizgisine Işınlan" color:C_ON atY:y action:@selector(finishTeleport)];
+    y = [self actionRow:@"🎯  Tüm Daily Task'leri Tamamla (Claim'e Sen Bas)" color:C_GOLD atY:y action:@selector(completeAllDailyTasks)];
+    y = [self toggle:@"\U0001F4B0  Yarış Ödülünü Büyüt" sub:@"Kazandıkça sunucuya yazmayı dener" key:@"automoney" atY:y action:@selector(tapAutoMoney)];
     self.moneyBtn = [self actionButtonRow:&y];
     [self.moneyBtn addTarget:self action:@selector(addMoneyTap) forControlEvents:UIControlEventTouchUpInside];
-    y = [self actionRow:@"✏️  Para Miktarini Ayarla" color:C_CYAN atY:y action:@selector(editMoneyAmount)];
-    y = [self actionRow:@"🎯  Tum Daily Task'leri Tamamla (Claim'e sen bas)" color:C_GOLD atY:y action:@selector(completeAllDailyTasks)];
+    y = [self actionRow:@"✏️  Para Miktarını Ayarla" color:C_CYAN atY:y action:@selector(editMoneyAmount)];
 
-    y = [self header:@"🎨  SENKRON MODİFİYE (HERKESTE)" atY:y];
-    y = [self actionRow:@"🔥  3D Plaka Stüdyosu: Yazı/Renk/Boyut/Gradyan (#1)" color:C_GOLD atY:y action:@selector(v15Giant3DPlateMenu)];
-    y = [self actionRow:@"✨  HDR Boya & Parlaklık Stüdyosu (#2 — Renk/Parlaklık)" color:C_GOLD atY:y action:@selector(v15HdrPaintMenu)];
-    y = [self actionRow:@"🇯🇵  Gizli Çin & Japon Plakaları (#15 — Herkeste)" color:C_GOLD atY:y action:@selector(v15SecretPlateCodesMenu)];
-    y = [self actionRow:@"🦖  Dev / Mini / Yassı Araba (#36 — Herkeste)" color:C_GOLD atY:y action:@selector(v16SyncedCarScaleMenu)];
-
-    y = [self header:@"⚡  FİZİK, TRAFİK & ODA (HERKESTE)" atY:y];
-    y = [self actionRow:@"🚦  Toplu Trafik: Barikat / Konvoy / Yağmur (#5)" color:C_GOLD atY:y action:@selector(v15BatchTrafficMenu)];
-    y = [self actionRow:@"🦀  Crab Walk / 4WS Direksiyon (#8)" color:C_ON atY:y action:@selector(v15CrabWalkMenu)];
-    y = [self actionRow:@"🧲  Mıknatıs Yörünge / Magnet Orbit (#9)" color:C_RED atY:y action:@selector(v15MagnetOrbitMenu)];
-    y = [self toggle:@"🚀  1000+ km/h Motor & 500 Geri Vites (#11)" sub:@"Tork 6000NM, 14000 RPM, 0sn vites, Limiter kapalı" key:@"superengine1000" atY:y action:@selector(tapSuperEngine1000)];
-    y = [self toggle:@"🛑  Anında Fren (Instant Brake #11)" sub:@"Frene dokunduğun an araç 0 km/h durur" key:@"instantbrake" atY:y action:@selector(tapInstantBrake)];
-    y = [self actionRow:@"⚙️  Çekiş Sistemi: AWD / RWD / FWD (#11)" color:C_CYAN atY:y action:@selector(v15DriveTypeMenu)];
-    y = [self toggle:@"🏎️  F1 Downforce & Sıfır Hava Direnci (#38)" sub:@"5000 Downforce (yola yapışır), 0 rüzgar direnci, anında düzelme" key:@"f1downforce" atY:y action:@selector(tapF1Downforce)];
-    y = [self actionRow:@"🛞  ABS / ESP / TCS Sürüş Destekleri (#39)" color:C_CYAN atY:y action:@selector(v16StabilityMenu)];
-    y = [self actionRow:@"🔑  Aktif Oda Harita & Şifre (pwd) Detayı (#19)" color:C_CYAN atY:y action:@selector(v15LobbyDetails)];
-
-    y = [self header:@"🎥  KAMERA, SES, GRAFİK & DÜNYA" atY:y];
-    y = [self actionRow:@"👁️  Canlı Oyuncu İzle / Spectate (#13)" color:C_GOLD atY:y action:@selector(v15SpectatePlayerMenu)];
-    y = [self actionRow:@"🎥  Gizli Kamera Modları: Tekerlek / Sinematik / GTA (#47)" color:C_GOLD atY:y action:@selector(v17HiddenCameraMenu)];
-    y = [self toggle:@"🧘  Kamera Sarsıntısını Kapat (#47)" sub:@"Yüksek hızda kamera titremesini tamamen kapatır" key:@"nocamshake" atY:y action:@selector(tapNoCamShake)];
-    y = [self toggle:@"💥  Gerçek Pops & Bangs Sesi (#14)" sub:@"MufflerCrackleRandom %100 patlatma + 0 gecikme" key:@"realpopsbangs" atY:y action:@selector(tapRealPopsBangs)];
-    y = [self toggle:@"🌈  RGB Egzoz Alevi (#14)" sub:@"RCCP_Exhaust alev rengini gökkuşağı yapar" key:@"rgbexhaust" atY:y action:@selector(tapRgbExhaust)];
-    y = [self actionRow:@"🔊  Süperşarj / Turbo / Şanzıman Ses Modu (#37)" color:C_ON atY:y action:@selector(v16EngineAudioMenu)];
-    y = [self actionRow:@"⏱️  0–100 km/h Drag Kronometresi (#27)" color:C_ON atY:y action:@selector(v15ZeroTo100Menu)];
-    y = [self actionRow:@"📊  Canlı Araç Fizik Telemetrisi (#48)" color:C_CYAN atY:y action:@selector(v17LiveTelemetry)];
-    y = [self toggle:@"🗺️  Tüm Haritaların Kilidini Aç (#17)" sub:@"Mesafe (KM) kilitli tüm haritaları açar" key:@"unlockallmaps" atY:y action:@selector(tapUnlockAllMaps)];
-    y = [self actionRow:@"⛈️  Şimşek Fırtınası / THOR (#18)" color:C_CYAN atY:y action:@selector(v15ThunderstormMenu)];
-    y = [self toggle:@"💧  Islak Ayna Asfalt (#41)" sub:@"Hava güneşliyken bile asfaltı ıslak ayna gibi parlatır" key:@"wetasphalt" atY:y action:@selector(tapWetAsphalt)];
-    y = [self toggle:@"🌧️  Kamera Lensi Yağmur Damlası (#41)" sub:@"Ekrana sinematik su damlası efekti ekler" key:@"lensrain" atY:y action:@selector(tapLensRain)];
-    y = [self actionRow:@"🖥️  Extreme Grafik (120FPS) & FPS Debugger (#25)" color:C_ON atY:y action:@selector(v15GraphicsFpsMenu)];
-    y = [self actionRow:@"📱  Gizli Donanım / RAM Bilgisi (#45)" color:C_CYAN atY:y action:@selector(v16DeviceInfo)];
-    y = [self actionRow:@"🧍  Sürücü Avatar Modları (Gizli/Koca/T-Pose #29)" color:C_CYAN atY:y action:@selector(v15AvatarDriverMenu)];
-    y = [self actionRow:@"🚘  Tüm Trafik Araçlarına Kendi Plakanı Bas (#40)" color:C_GOLD atY:y action:@selector(v16TrafficPlatesPrompt)];
-    y = [self toggle:@"🚧  Highway Bariyer Korumasını Kapat (#34)" sub:@"Bariyerden geri sekme korumasını devre dışı bırakır" key:@"nobarrierprot" atY:y action:@selector(tapNoBarrierProt)];
-    y = [self toggle:@"🚘  Highway Sahte Karşı Trafiği Kapat (#34)" sub:@"HR_FakeOncomingTraffic bileşenini kapatır" key:@"nofaketraffic" atY:y action:@selector(tapNoFakeTraffic)];
-
-    y = [self header:@"👑  DİĞER OYUNCULARDA DEĞİŞTİR (#53–#58)" atY:y];
-    y = [self actionRow:@"🦖  Başkasının / Herkesin Araba Boyutunu Değiştir (#53)" color:C_RED atY:y action:@selector(v18RemoteScaleMenu)];
-    y = [self actionRow:@"🙃  Başkasının / Herkesin Arabasını Ters Çevir 180° (#54)" color:C_RED atY:y action:@selector(v18RemoteFlipMenu)];
-    y = [self actionRow:@"👻  Başkasının / Herkesin Aracında Respawn Hayalet (#55)" color:C_GOLD atY:y action:@selector(v18RemoteGhostMenu)];
-    y = [self actionRow:@"⛈️  Odadaki Herkeste Canlı Yağmur & Gece/Gündüz (#56)" color:C_ON atY:y action:@selector(v18RoomWeatherMenu)];
-    y = [self actionRow:@"🎨  Başkasının / Herkesin Plaka & Tuning'ini Değiştir (#57)" color:C_GOLD atY:y action:@selector(v18RemoteTuningMenu)];
-    y = [self actionRow:@"🔥  Başkasının / Herkesin Plakasını Bas (Zipper AllBuffered #58)" color:C_RED atY:y action:@selector(v19RemotePlateZipperMenu)];
-    y = [self toggle:@"🔄  Sahne Değişince Oto-Plaka Bas (#58)" sub:@"Harita değişip araçlar yeniden doğunca herkese otomatik plaka basar" key:@"autoremoteplate" atY:y action:@selector(tapAutoRemotePlateScene)];
+    // ========================================================================
+    // 11) ⚙️ OTA SİSTEM & GELİŞTİRİCİ
+    // ========================================================================
+    y = [self header:@"⚙️  OTA SİSTEM & GELİŞTİRİCİ" atY:y];
+    y = [self actionRow:@"🔄  Canlı Scripti İndir & Çalıştır (0sn GitHub API)" color:C_ON atY:y action:@selector(liveFetchNow)];
+    y = [self actionRow:@"⚡  Canlı Aksiyonları Aç (Ekstra Menü)" color:C_GOLD atY:y action:@selector(liveOpenActions)];
+    y = [self actionRow:@"🧪  Hızlı JS Kodu Çalıştır (Manuel)" color:C_CYAN atY:y action:@selector(liveRunManualJs)];
+    y = [self actionRow:@"✏️  Canlı Script URL Ayarla" color:C_SUB atY:y action:@selector(liveEditUrl)];
 
     UIView *sc = [[UIView alloc] initWithFrame:CGRectMake(12,y,pw-24,38)];
     UILabel *sl = [[UILabel alloc] initWithFrame:CGRectMake(0,0,pw-24,38)];
@@ -10906,9 +10904,9 @@ static UIViewController* few1n_topVC(void) {
     self.contentView.frame = CGRectMake(0,0,pw,y);
     self.scrollView.contentSize = CGSizeMake(pw,y);
     for (int i = 0; i < 24; i++) g_secOpen[i] = false;  // TUM BOLUMLER VARSAYILAN KAPALI (tiklayinca acilir)
+    [self refreshUI];      // Once dinamik buton basliklarini (plateBtn/moneyBtn) doldur
     [self reflowMenu];     // ACCORDION: bolumleri katla/ac
     [w addSubview:self.panel];
-    [self refreshUI];
 
     if (tickTimer) { [tickTimer invalidate]; tickTimer = nil; }
     tickTimer = [NSTimer scheduledTimerWithTimeInterval:0.3 target:self selector:@selector(tick) userInfo:nil repeats:YES];
@@ -10967,7 +10965,7 @@ static UIViewController* few1n_topVC(void) {
 static NSString* few1n_viewOrigTitle(UIView *v) {
     if (!v) return @"";
     NSString *cached = objc_getAssociatedObject(v, "otaOrigTitle");
-    if (cached) return cached;
+    if (cached.length > 0) return cached;
     NSString *found = @"";
     for (UIView *sub in v.subviews) {
         if ([sub isKindOfClass:[UIButton class]]) {
@@ -10983,7 +10981,9 @@ static NSString* few1n_viewOrigTitle(UIView *v) {
             }
         }
     }
-    objc_setAssociatedObject(v, "otaOrigTitle", found, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (found.length > 0) {
+        objc_setAssociatedObject(v, "otaOrigTitle", found, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     return found;
 }
 
@@ -11004,7 +11004,7 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
 }
 
 // KONUM-TABANLI YENIDEN DIZ: her baslik gorunur; altindaki satirlar bolum acıksa gorunur.
-// v120.0: OTA hideSection / hideMenuRow / renameMenuRow / setCustomMenuOnly tam destekli.
+// v120.1: OTA hideSection / hideMenuRow / renameMenuRow / setCustomMenuOnly tam destekli.
 - (void)reflowMenu {
     CGFloat yy = 12; int curSec = -1; BOOL curSecHidden = NO;
     for (UIView *v in self.contentView.subviews) {
@@ -11054,12 +11054,17 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
                 }
                 if (rowHid) { v.hidden = YES; continue; }
             }
-            if (g_liveRenamedRows && g_liveRenamedRows.count > 0 && origR.length > 0) {
+            if (origR.length > 0) {
                 NSString *dispR = origR;
-                for (NSString *pat in g_liveRenamedRows) {
-                    if (pat.length && [origR localizedCaseInsensitiveContainsString:pat]) { dispR = g_liveRenamedRows[pat]; break; }
+                if (g_liveRenamedRows && g_liveRenamedRows.count > 0) {
+                    for (NSString *pat in g_liveRenamedRows) {
+                        if (pat.length && [origR localizedCaseInsensitiveContainsString:pat]) { dispR = g_liveRenamedRows[pat]; break; }
+                    }
                 }
-                few1n_applyViewTitle(v, dispR);
+                if (![dispR isEqualToString:origR] || objc_getAssociatedObject(v, "otaWasRenamed")) {
+                    few1n_applyViewTitle(v, dispR);
+                    objc_setAssociatedObject(v, "otaWasRenamed", (![dispR isEqualToString:origR]) ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
             }
         }
         BOOL vis = (curSec < 0) || (curSec < 24 && g_secOpen[curSec]);
