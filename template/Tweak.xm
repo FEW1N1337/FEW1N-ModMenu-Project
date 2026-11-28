@@ -7672,6 +7672,10 @@ static JSContext *g_liveCtx = nil;
 static NSMutableArray<NSDictionary*> *g_liveActions = nil;
 static NSMutableArray<NSMutableDictionary*> *g_liveMenuItems = nil;
 static NSMutableArray<JSValue*> *g_liveTickFns = nil;
+static NSMutableArray<NSString*> *g_liveHiddenRows = nil;
+static NSMutableArray<NSString*> *g_liveHiddenSections = nil;
+static NSMutableDictionary<NSString*, NSString*> *g_liveRenamedRows = nil;
+static BOOL g_liveHideAllNative = NO;
 static int g_liveMenuSecIdx = -1;
 static NSString *g_liveMetaVer  = @"yok";
 static NSString *g_liveMetaNote = @"Henüz indirilmedi";
@@ -7835,9 +7839,16 @@ static void few1n_liveSetupContext(void) {
     if (!g_liveActions) g_liveActions = [NSMutableArray array];
     if (!g_liveMenuItems) g_liveMenuItems = [NSMutableArray array];
     if (!g_liveTickFns) g_liveTickFns = [NSMutableArray array];
+    if (!g_liveHiddenRows) g_liveHiddenRows = [NSMutableArray array];
+    if (!g_liveHiddenSections) g_liveHiddenSections = [NSMutableArray array];
+    if (!g_liveRenamedRows) g_liveRenamedRows = [NSMutableDictionary dictionary];
     [g_liveActions removeAllObjects];
     [g_liveMenuItems removeAllObjects];
     [g_liveTickFns removeAllObjects];
+    [g_liveHiddenRows removeAllObjects];
+    [g_liveHiddenSections removeAllObjects];
+    [g_liveRenamedRows removeAllObjects];
+    g_liveHideAllNative = NO;
     g_liveLastErr = @"";
     g_liveCtx = [[JSContext alloc] init];
     g_liveCtx.exceptionHandler = ^(JSContext *ctx, JSValue *exc) {
@@ -7865,6 +7876,10 @@ static void few1n_liveSetupContext(void) {
         [g_liveActions removeAllObjects];
         [g_liveMenuItems removeAllObjects];
         [g_liveTickFns removeAllObjects];
+        [g_liveHiddenRows removeAllObjects];
+        [g_liveHiddenSections removeAllObjects];
+        [g_liveRenamedRows removeAllObjects];
+        g_liveHideAllNative = NO;
     };
     api[@"registerAction"] = ^(NSString *aid, NSString *title, JSValue *fn) {
         if (!title.length || !fn || fn.isUndefined || fn.isNull) return;
@@ -7877,6 +7892,19 @@ static void few1n_liveSetupContext(void) {
             @"id": (aid ?: title),
             @"title": title,
             @"color": (colorName ?: @"gold"),
+            @"section": @"",
+            @"fn": fn
+        }];
+        [g_liveMenuItems addObject:d];
+    };
+    api[@"addMenuButtonIn"] = ^(NSString *sectionMatch, NSString *aid, NSString *title, NSString *colorName, JSValue *fn) {
+        if (!title.length || !fn || fn.isUndefined || fn.isNull) return;
+        NSMutableDictionary *d = [NSMutableDictionary dictionaryWithDictionary:@{
+            @"type": @"btn",
+            @"id": (aid ?: title),
+            @"title": title,
+            @"color": (colorName ?: @"gold"),
+            @"section": (sectionMatch ?: @""),
             @"fn": fn
         }];
         [g_liveMenuItems addObject:d];
@@ -7891,10 +7919,48 @@ static void few1n_liveSetupContext(void) {
             @"id": aid,
             @"title": title,
             @"sub": (sub ?: @""),
+            @"section": @"",
             @"on": @(curOn),
             @"fn": fn
         }];
         [g_liveMenuItems addObject:d];
+    };
+    api[@"addMenuToggleIn"] = ^(NSString *sectionMatch, NSString *aid, NSString *title, NSString *sub, BOOL defaultOn, JSValue *fn) {
+        if (!aid.length || !title.length || !fn || fn.isUndefined || fn.isNull) return;
+        NSString *pk = [NSString stringWithFormat:@"live_tog_%@", aid];
+        NSString *saved = loadStr(pk, @"");
+        BOOL curOn = saved.length ? ([saved isEqualToString:@"1"] ? YES : NO) : defaultOn;
+        NSMutableDictionary *d = [NSMutableDictionary dictionaryWithDictionary:@{
+            @"type": @"tog",
+            @"id": aid,
+            @"title": title,
+            @"sub": (sub ?: @""),
+            @"section": (sectionMatch ?: @""),
+            @"on": @(curOn),
+            @"fn": fn
+        }];
+        [g_liveMenuItems addObject:d];
+    };
+    api[@"addSection"] = ^(NSString *title) {
+        if (!title.length) return;
+        NSMutableDictionary *d = [NSMutableDictionary dictionaryWithDictionary:@{
+            @"type": @"hdr",
+            @"title": title,
+            @"section": @""
+        }];
+        [g_liveMenuItems addObject:d];
+    };
+    api[@"hideMenuRow"] = ^(NSString *matchText) {
+        if (matchText.length) [g_liveHiddenRows addObject:matchText];
+    };
+    api[@"hideSection"] = ^(NSString *sectionMatch) {
+        if (sectionMatch.length) [g_liveHiddenSections addObject:sectionMatch];
+    };
+    api[@"renameMenuRow"] = ^(NSString *matchText, NSString *newTitle) {
+        if (matchText.length && newTitle.length) g_liveRenamedRows[matchText] = newTitle;
+    };
+    api[@"setCustomMenuOnly"] = ^(BOOL onlyOta) {
+        g_liveHideAllNative = onlyOta;
     };
     api[@"onTick"] = ^(JSValue *fn) {
         if (!fn || fn.isUndefined || fn.isNull) return;
@@ -10898,27 +10964,104 @@ static UIViewController* few1n_topVC(void) {
     if (sec >= 0 && sec < 24) g_secOpen[sec] = !g_secOpen[sec];
     [self reflowMenu];
 }
+static NSString* few1n_viewOrigTitle(UIView *v) {
+    if (!v) return @"";
+    NSString *cached = objc_getAssociatedObject(v, "otaOrigTitle");
+    if (cached) return cached;
+    NSString *found = @"";
+    for (UIView *sub in v.subviews) {
+        if ([sub isKindOfClass:[UIButton class]]) {
+            NSString *t = [(UIButton*)sub titleForState:UIControlStateNormal];
+            if (t.length > 0) { found = t; break; }
+        }
+    }
+    if (found.length == 0) {
+        for (UIView *sub in v.subviews) {
+            if ([sub isKindOfClass:[UILabel class]] && sub.tag != 88) {
+                NSString *t = ((UILabel*)sub).text;
+                if (t.length > 0) { found = t; break; }
+            }
+        }
+    }
+    objc_setAssociatedObject(v, "otaOrigTitle", found, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return found;
+}
+
+static void few1n_applyViewTitle(UIView *v, NSString *title) {
+    if (!v || !title.length) return;
+    for (UIView *sub in v.subviews) {
+        if ([sub isKindOfClass:[UIButton class]]) {
+            NSString *t = [(UIButton*)sub titleForState:UIControlStateNormal];
+            if (t.length > 0) { [(UIButton*)sub setTitle:title forState:UIControlStateNormal]; return; }
+        }
+    }
+    for (UIView *sub in v.subviews) {
+        if ([sub isKindOfClass:[UILabel class]] && sub.tag != 88) {
+            NSString *t = ((UILabel*)sub).text;
+            if (t.length > 0) { ((UILabel*)sub).text = title; return; }
+        }
+    }
+}
+
 // KONUM-TABANLI YENIDEN DIZ: her baslik gorunur; altindaki satirlar bolum acıksa gorunur.
+// v120.0: OTA hideSection / hideMenuRow / renameMenuRow / setCustomMenuOnly tam destekli.
 - (void)reflowMenu {
-    CGFloat yy = 12; int curSec = -1;
+    CGFloat yy = 12; int curSec = -1; BOOL curSecHidden = NO;
     for (UIView *v in self.contentView.subviews) {
         NSInteger tg = v.tag;
         if (tg == 5999) {                       // ALT SABIT ALAN (status + restart + log + footer)
-            curSec = -1;
+            curSec = -1; curSecHidden = NO;
             CGRect f = v.frame; f.origin.y = yy; v.frame = f; v.hidden = NO;
             NSNumber *adv = objc_getAssociatedObject(v, "adv");
             yy += adv ? [adv floatValue] : (v.frame.size.height + 8.0);
             continue;
         }
-        if (tg >= 5000 && tg < 6000) {          // BASLIK: her zaman gorunur
+        if (tg >= 5000 && tg < 6000) {          // BASLIK
             curSec = (int)(tg - 5000);
+            NSString *origH = few1n_viewOrigTitle(v);
+            BOOL hid = NO;
+            if (g_liveHideAllNative && curSec != g_liveMenuSecIdx && ![origH localizedCaseInsensitiveContainsString:@"OTA"]) {
+                hid = YES;
+            }
+            if (!hid && g_liveHiddenSections) {
+                for (NSString *pat in g_liveHiddenSections) {
+                    if (pat.length && [origH localizedCaseInsensitiveContainsString:pat]) { hid = YES; break; }
+                }
+            }
+            curSecHidden = hid;
+            if (hid) { v.hidden = YES; continue; }
+            NSString *dispH = origH;
+            if (g_liveRenamedRows && g_liveRenamedRows.count > 0) {
+                for (NSString *pat in g_liveRenamedRows) {
+                    if (pat.length && [origH localizedCaseInsensitiveContainsString:pat]) { dispH = g_liveRenamedRows[pat]; break; }
+                }
+            }
+            if (dispH.length > 0) few1n_applyViewTitle(v, dispH);
             CGRect f = v.frame; f.origin.y = yy; v.frame = f; v.hidden = NO;
             UILabel *ar = (UILabel*)[v viewWithTag:88];
             if (ar) ar.text = (curSec>=0 && curSec<24 && g_secOpen[curSec]) ? @"▾" : @"▸";
             yy += 30;
             continue;
         }
-        // SATIR: mevcut bolume ait -> bolum acıksa goster
+        // SATIR: bolum gizliyse veya satir OTA ile gizlendiyse sakla
+        if (curSecHidden) { v.hidden = YES; continue; }
+        if (tg != 7770) {
+            NSString *origR = few1n_viewOrigTitle(v);
+            if (g_liveHiddenRows && g_liveHiddenRows.count > 0 && origR.length > 0) {
+                BOOL rowHid = NO;
+                for (NSString *pat in g_liveHiddenRows) {
+                    if (pat.length && [origR localizedCaseInsensitiveContainsString:pat]) { rowHid = YES; break; }
+                }
+                if (rowHid) { v.hidden = YES; continue; }
+            }
+            if (g_liveRenamedRows && g_liveRenamedRows.count > 0 && origR.length > 0) {
+                NSString *dispR = origR;
+                for (NSString *pat in g_liveRenamedRows) {
+                    if (pat.length && [origR localizedCaseInsensitiveContainsString:pat]) { dispR = g_liveRenamedRows[pat]; break; }
+                }
+                few1n_applyViewTitle(v, dispR);
+            }
+        }
         BOOL vis = (curSec < 0) || (curSec < 24 && g_secOpen[curSec]);
         if (vis) {
             CGRect f = v.frame; f.origin.y = yy; v.frame = f; v.hidden = NO;
@@ -18477,7 +18620,7 @@ static void few1n_joinTargetRoom(NSString *nm) {
 }
 
 // ============================================================================
-// v119.0 LIVE OTA PRO UI HANDLERS (Direkt Ana Menüye Buton/Toggle Ekleme)
+// v120.0 LIVE OTA PRO UI HANDLERS (Her Sütuna Buton/Toggle Ekleme, Gizleme, Yeniden Adlandırma)
 // ============================================================================
 - (void)rebuildLiveMenuRows {
     if (!self.contentView || g_liveMenuSecIdx < 0) return;
@@ -18486,21 +18629,49 @@ static void few1n_joinTargetRoom(NSString *nm) {
     for (UIView *v in subs) {
         if (v.tag == 7770) [v removeFromSuperview];
     }
-    // 🚀 CANLI MODLAR (OTA) basliginin indeksini bul
-    NSInteger hdrTag = 5000 + g_liveMenuSecIdx;
-    NSInteger insertIdx = -1;
-    NSArray<UIView*> *curSubs = self.contentView.subviews;
-    for (NSInteger i = 0; i < (NSInteger)curSubs.count; i++) {
-        if (curSubs[i].tag == hdrTag) { insertIdx = i + 1; break; }
-    }
-    if (insertIdx < 0) return;
 
     CGFloat pw = self.panel.bounds.size.width;
     if (g_liveMenuItems && g_liveMenuItems.count > 0) {
         for (NSInteger idx = 0; idx < (NSInteger)g_liveMenuItems.count; idx++) {
             NSMutableDictionary *item = g_liveMenuItems[idx];
             NSString *tp = item[@"type"];
-            if ([tp isEqualToString:@"tog"]) {
+            NSString *secMatch = item[@"section"];
+
+            // Hedef basligi bul (section bossa 🚀 CANLI MODLAR (OTA))
+            NSInteger targetHdrTag = 5000 + g_liveMenuSecIdx;
+            if (secMatch.length > 0) {
+                for (UIView *sv in self.contentView.subviews) {
+                    if (sv.tag >= 5000 && sv.tag < 6000) {
+                        NSString *ht = few1n_viewOrigTitle(sv);
+                        if ([ht localizedCaseInsensitiveContainsString:secMatch]) {
+                            targetHdrTag = sv.tag;
+                            break;
+                        }
+                    }
+                }
+            }
+            NSInteger insertIdx = -1;
+            NSArray<UIView*> *curSubs = self.contentView.subviews;
+            for (NSInteger i = 0; i < (NSInteger)curSubs.count; i++) {
+                if (curSubs[i].tag == targetHdrTag) {
+                    insertIdx = i + 1;
+                    while (insertIdx < (NSInteger)curSubs.count && curSubs[insertIdx].tag == 7770) insertIdx++;
+                    break;
+                }
+            }
+            if (insertIdx < 0) continue;
+
+            if ([tp isEqualToString:@"hdr"]) {
+                UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(12, 0, pw - 24, 26)];
+                hdr.tag = 7770;
+                UILabel *hl = [[UILabel alloc] initWithFrame:CGRectMake(4, 2, pw - 32, 22)];
+                hl.text = item[@"title"] ?: @"BÖLÜM";
+                hl.textColor = C_CYAN;
+                hl.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
+                [hdr addSubview:hl];
+                objc_setAssociatedObject(hdr, "adv", @(30.0), OBJC_ASSOCIATION_RETAIN);
+                [self.contentView insertSubview:hdr atIndex:insertIdx];
+            } else if ([tp isEqualToString:@"tog"]) {
                 BOOL isOn = [item[@"on"] boolValue];
                 UIView *card = [[UIView alloc] initWithFrame:CGRectMake(12, 0, pw - 24, 56)];
                 card.tag = 7770;
@@ -18532,7 +18703,7 @@ static void few1n_joinTargetRoom(NSString *nm) {
                 [tap addTarget:self action:@selector(tapLiveMenuToggle:) forControlEvents:UIControlEventTouchUpInside];
                 [card addSubview:tap];
                 objc_setAssociatedObject(card, "adv", @(64.0), OBJC_ASSOCIATION_RETAIN);
-                [self.contentView insertSubview:card atIndex:insertIdx++];
+                [self.contentView insertSubview:card atIndex:insertIdx];
             } else {
                 NSString *cname = item[@"color"] ?: @"gold";
                 UIColor *col = C_GOLD;
@@ -18555,7 +18726,7 @@ static void few1n_joinTargetRoom(NSString *nm) {
                 [b addTarget:self action:@selector(tapLiveMenuButton:) forControlEvents:UIControlEventTouchUpInside];
                 [row addSubview:b];
                 objc_setAssociatedObject(row, "adv", @(52.0), OBJC_ASSOCIATION_RETAIN);
-                [self.contentView insertSubview:row atIndex:insertIdx++];
+                [self.contentView insertSubview:row atIndex:insertIdx];
             }
         }
         if (g_liveMenuSecIdx >= 0 && g_liveMenuSecIdx < 24) g_secOpen[g_liveMenuSecIdx] = true;
