@@ -1297,6 +1297,36 @@ if ((_origAddTog || _origAddTogIn) && FEW1N.onTick) {
     });
 }
 
-// v5.6: Başlangıçta aktif JS işi yoksa native liveTick'i duraklat (0 boşta CPU/JSC geçişi)
+// ============================================================================
+// 🎛️ TEK TIK HAZIR MOD PAKETLERİ (🚀 CANLI MODLAR EN ÜSTTE — v5.7)
+// ============================================================================
+addBtn("preset_race_pack", "🏁 Hazır Paket: Yarış Modu (60 FPS FSR + Net Grafik)", "green", function () {
+    applyURPGraphicsProfile({
+        fps: 60, renderScale: 0.85, shadowDist: 30.0, shadowRes: 1024, cascades: 1,
+        lodBias: 0.90, reflQ: 1, hdr: false, fxaa: true, addLights: 2,
+        label: "🏁 Yarış Paketi Aktif!"
+    });
+});
+
+addBtn("preset_host_pack", "🛡️ Hazır Paket: Oda Sahibi (Master + Üste Taşı + Oto Ban)", "gold", function () {
+    FEW1N.claimMaster();
+    boostMyRoomToTop(true);
+    g_autoBanVkOn = true;
+    g_scannedActors = {};
+    scanAndVoteKickBanned();
+    syncLiveTickActive();
+    FEW1N.alert("🛡️ Oda Sahibi Paketi Aktif!",
+        "• Master alındı\n• Oda lobi listesinde en üste taşındı\n• 4 Katmanlı Oto Ban-VoteKick aktif edildi!");
+});
+
+addBtn("preset_cool_pack", "❄️ Hazır Paket: Uzun Oyun / Soğuk (45 FPS FSR + Efekt Kapalı)", "cyan", function () {
+    applyURPGraphicsProfile({
+        fps: 45, renderScale: 0.72, shadowDist: 15.0, shadowRes: 512, cascades: 1,
+        lodBias: 0.70, reflQ: 0, hdr: false, fxaa: false, addLights: 1,
+        label: "❄️ Uzun Oyun / Soğuk Paketi Aktif!"
+    });
+});
+
+// v5.7: Başlangıçta aktif JS işi yoksa native liveTick'i duraklat (0 boşta CPU/JSC geçişi)
 syncLiveTickActive();
 
