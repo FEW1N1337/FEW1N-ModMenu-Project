@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v5.6 — GERÇEK URP + FSR GRAFİK/ISINMA ÇÖZÜMÜ + 0 IDLE CPU
+// FEW1N LIVE OTA SCRIPT (live.js) v5.7 — FAVORİLER + HAZIR MOD PAKETLERİ + URP FSR
 // ============================================================================
 
-FEW1N.setMeta("5.6", "URP + AMD FSR 1.0 + Çözünürlük Kilidi + 0 Boşta CPU + Temiz Menü");
+FEW1N.setMeta("5.7", "⭐ Favoriler & Hızlı Menü + Tek Tık Hazır Paketler + URP FSR + 0 Boşta CPU");
 FEW1N.clearActions();
 
 var g_rainbowPaintOn = false;

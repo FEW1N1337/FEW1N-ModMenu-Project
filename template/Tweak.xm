@@ -9707,6 +9707,9 @@ static void h_roomLineSetup(void* self, void* a, void* b, unsigned char c, unsig
 @property (nonatomic, strong) UITextView *logText;
 @property (nonatomic, strong) UIView *favOverlay;
 @property (nonatomic, strong) UIView *nanOverlay;
+@property (nonatomic, strong) UIView *quickBar;
+@property (nonatomic, strong) UILabel *emptyHintLabel;
+@property (nonatomic, strong) UILabel *toastLabel;
 - (void)tapAdBlock;
 - (void)tapColorChat;
 - (void)tapPopBangs;
@@ -10538,6 +10541,10 @@ static UIViewController* few1n_topVC(void) {
     [self.fab addSubview:fl];
     [self.fab addTarget:self action:@selector(toggle) forControlEvents:UIControlEventTouchUpInside];
     [self.fab addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
+    // v122: F1 butonuna UZUN BAS (0.45sn) -> Menuyu acmadan Hizli Favori Cekmecesi!
+    UILongPressGestureRecognizer *fabLP = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onFabLongPress:)];
+    fabLP.minimumPressDuration = 0.45;
+    [self.fab addGestureRecognizer:fabLP];
     [w addSubview:self.fab];
 
     // PANEL - ekrana sigacak sekilde dinamik yukseklik (landscape'te tasmasin)
@@ -10595,12 +10602,58 @@ static UIViewController* few1n_topVC(void) {
     [header addSubview:cls];
     [self.panel addSubview:header];
 
+    // v122: HIZLI ERISIM BARI (Tumu | ⭐ Fav | 🟢 Aktif | 🔍 Ara)
+    self.quickBar = [[UIView alloc] initWithFrame:CGRectMake(0, 64, pw, 36)];
+    self.quickBar.backgroundColor = [UIColor colorWithRed:0.045 green:0.06 blue:0.10 alpha:1.0];
+    CALayer *qbLine = [CALayer layer];
+    qbLine.frame = CGRectMake(0, 35, pw, 1);
+    qbLine.backgroundColor = [UIColor colorWithWhite:1 alpha:0.08].CGColor;
+    [self.quickBar.layer addSublayer:qbLine];
+    NSArray *qbTitles = @[@"📋 Tümü", @"⭐ Fav", @"🟢 Aktif", @"🔍 Ara"];
+    CGFloat qbPad = 8, qbGap = 5, qbW = (pw - qbPad*2 - qbGap*3) / 4.0;
+    for (int qi = 0; qi < 4; qi++) {
+        UIButton *qb = [UIButton buttonWithType:UIButtonTypeSystem];
+        qb.frame = CGRectMake(qbPad + qi * (qbW + qbGap), 5, qbW, 26);
+        qb.tag = 9100 + qi;
+        qb.layer.cornerRadius = 10;
+        qb.titleLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightBold];
+        qb.titleLabel.adjustsFontSizeToFitWidth = YES;
+        qb.titleLabel.minimumScaleFactor = 0.75;
+        [qb setTitle:qbTitles[qi] forState:UIControlStateNormal];
+        [qb addTarget:self action:@selector(tapQuickBar:) forControlEvents:UIControlEventTouchUpInside];
+        [self.quickBar addSubview:qb];
+    }
+    [self.panel addSubview:self.quickBar];
+
     // SCROLL
-    self.scrollView = [[UIScrollView alloc] initWithFrame:CGRectMake(0,64,pw,ph-64)];
+    self.scrollView = [[UIScrollView alloc] initWithFrame:CGRectMake(0,100,pw,ph-100)];
     self.scrollView.showsVerticalScrollIndicator = NO;
     [self.panel addSubview:self.scrollView];
     self.contentView = [[UIView alloc] initWithFrame:CGRectMake(0,0,pw,0)];
     [self.scrollView addSubview:self.contentView];
+
+    // v122: Bos Favori / Aktif / Arama ipucu
+    self.emptyHintLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 20, pw - 32, 76)];
+    self.emptyHintLabel.numberOfLines = 0;
+    self.emptyHintLabel.textAlignment = NSTextAlignmentCenter;
+    self.emptyHintLabel.textColor = C_SUB;
+    self.emptyHintLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    self.emptyHintLabel.hidden = YES;
+    [self.scrollView addSubview:self.emptyHintLabel];
+
+    // v122: Mini bildirim toast'i (favori ekle/cikar)
+    self.toastLabel = [[UILabel alloc] initWithFrame:CGRectMake(24, 106, pw - 48, 30)];
+    self.toastLabel.backgroundColor = [UIColor colorWithRed:0.06 green:0.12 blue:0.22 alpha:0.96];
+    self.toastLabel.textColor = C_GOLD;
+    self.toastLabel.textAlignment = NSTextAlignmentCenter;
+    self.toastLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightBold];
+    self.toastLabel.layer.cornerRadius = 15;
+    self.toastLabel.layer.borderWidth = 1.0;
+    self.toastLabel.layer.borderColor = C_GOLD.CGColor;
+    self.toastLabel.clipsToBounds = YES;
+    self.toastLabel.alpha = 0;
+    self.toastLabel.userInteractionEnabled = NO;
+    [self.panel addSubview:self.toastLabel];
 
     g_secBuildIdx = -1;   // accordion: bolum sayacini sifirla (her build basinda)
     CGFloat y = 12;
@@ -11137,13 +11190,185 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
 }
 
 // KONUM-TABANLI YENIDEN DIZ: her baslik gorunur; altindaki satirlar bolum acıksa gorunur.
-// v120.1: OTA hideSection / hideMenuRow / renameMenuRow / setCustomMenuOnly tam destekli.
+// ============================================================================
+// v122: ⭐ FAVORİLER + 🟢 AKTİFLER + 🔍 CANLI ARAMA + F1 UZUN BASMA HIZLI MENÜ
+// ============================================================================
+static NSMutableArray<NSString*> *g_favTitles = nil;
+static int g_menuFilterMode = 0;          // 0=Tumu, 1=Favoriler, 2=Aktif
+static NSString *g_menuSearchQuery = @"";
+
+static void few1n_loadFavs(void) {
+    if (g_favTitles) return;
+    NSArray *saved = [[NSUserDefaults standardUserDefaults] arrayForKey:@"few1n_favs_v1"];
+    g_favTitles = [NSMutableArray array];
+    if ([saved isKindOfClass:[NSArray class]]) {
+        for (id it in saved) if ([it isKindOfClass:[NSString class]] && ((NSString*)it).length > 0) [g_favTitles addObject:it];
+    }
+}
+static void few1n_saveFavs(void) {
+    few1n_loadFavs();
+    [[NSUserDefaults standardUserDefaults] setObject:[g_favTitles copy] forKey:@"few1n_favs_v1"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+static BOOL few1n_isFavTitle(NSString *t) {
+    if (!t.length) return NO;
+    few1n_loadFavs();
+    return [g_favTitles containsObject:t];
+}
+static BOOL few1n_isRowActive(UIView *v) {
+    for (UIView *sub in v.subviews) {
+        if (sub.tag == 88803) return YES; // native toggle ON
+        if (sub.tag == 7771) {            // OTA toggle pill
+            UIView *dot = [sub viewWithTag:101];
+            if (dot && dot.frame.origin.x > 10.0) return YES;
+        }
+    }
+    return NO;
+}
+static void few1n_triggerRowView(UIView *v) {
+    for (UIView *sub in v.subviews) {
+        if ([sub isKindOfClass:[UIButton class]]) {
+            [(UIButton*)sub sendActionsForControlEvents:UIControlEventTouchUpInside];
+            return;
+        }
+    }
+}
+
+- (void)showToast:(NSString*)msg {
+    if (!self.toastLabel || !msg.length) return;
+    self.toastLabel.text = msg;
+    [self.panel bringSubviewToFront:self.toastLabel];
+    [UIView animateWithDuration:0.18 animations:^{ self.toastLabel.alpha = 1.0; }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if ([self.toastLabel.text isEqualToString:msg]) {
+            [UIView animateWithDuration:0.25 animations:^{ self.toastLabel.alpha = 0.0; }];
+        }
+    });
+}
+
+- (void)updateQuickBarUI {
+    if (!self.quickBar) return;
+    few1n_loadFavs();
+    BOOL hasSearch = (g_menuSearchQuery.length > 0);
+    for (int qi = 0; qi < 4; qi++) {
+        UIButton *qb = (UIButton*)[self.quickBar viewWithTag:9100 + qi];
+        if (!qb) continue;
+        BOOL sel = (qi < 3 && !hasSearch && g_menuFilterMode == qi) || (qi == 3 && hasSearch);
+        qb.backgroundColor = sel ? [UIColor colorWithRed:0.0 green:0.75 blue:1.0 alpha:0.28] : [UIColor colorWithWhite:1 alpha:0.06];
+        qb.layer.borderWidth = sel ? 1.0 : 0.0;
+        qb.layer.borderColor = sel ? C_CYAN.CGColor : [UIColor clearColor].CGColor;
+        [qb setTitleColor:(sel ? C_CYAN : C_TEXT) forState:UIControlStateNormal];
+        if (qi == 1) {
+            NSString *ft = g_favTitles.count > 0 ? [NSString stringWithFormat:@"⭐ Fav (%lu)", (unsigned long)g_favTitles.count] : @"⭐ Fav";
+            [qb setTitle:ft forState:UIControlStateNormal];
+        } else if (qi == 3) {
+            [qb setTitle:(hasSearch ? @"✕ Ara" : @"🔍 Ara") forState:UIControlStateNormal];
+        }
+    }
+}
+
+- (void)tapQuickBar:(UIButton*)b {
+    int idx = (int)(b.tag - 9100);
+    if (idx == 3) {
+        if (g_menuSearchQuery.length > 0) {
+            g_menuSearchQuery = @"";
+            [self reflowMenu];
+            return;
+        }
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"🔍 Hızlı Özellik Ara"
+            message:@"Örn: fps, ban, plaka, uçuş, hız, troll, sniper, krom..."
+            preferredStyle:UIAlertControllerStyleAlert];
+        [al addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+            tf.placeholder = @"Özellik adı yaz...";
+            tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+        }];
+        [al addAction:[UIAlertAction actionWithTitle:@"Ara" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            NSString *q = [al.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+            g_menuSearchQuery = q;
+            [self.scrollView setContentOffset:CGPointZero animated:NO];
+            [self reflowMenu];
+        }]];
+        [al addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+        [self present:al];
+        return;
+    }
+    g_menuSearchQuery = @"";
+    g_menuFilterMode = idx;
+    [self.scrollView setContentOffset:CGPointZero animated:NO];
+    [self reflowMenu];
+}
+
+- (void)onRowLongPress:(UILongPressGestureRecognizer*)gr {
+    if (gr.state != UIGestureRecognizerStateBegan) return;
+    UIView *v = gr.view;
+    NSString *orig = few1n_viewOrigTitle(v);
+    if (!orig.length) return;
+    few1n_loadFavs();
+    BOOL added = NO;
+    if ([g_favTitles containsObject:orig]) {
+        [g_favTitles removeObject:orig];
+        added = NO;
+    } else {
+        [g_favTitles insertObject:orig atIndex:0];
+        added = YES;
+    }
+    few1n_saveFavs();
+    if (@available(iOS 10.0, *)) {
+        UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+        [h impactOccurred];
+    }
+    [self showToast:(added ? @"⭐ Favorilere eklendi! (F1 uzun bas = hızlı menü)" : @"☆ Favorilerden çıkarıldı")];
+    [self reflowMenu];
+}
+
+- (void)onFabLongPress:(UILongPressGestureRecognizer*)gr {
+    if (gr.state != UIGestureRecognizerStateBegan) return;
+    few1n_loadFavs();
+    if (@available(iOS 10.0, *)) {
+        UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+        [h impactOccurred];
+    }
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"⭐ FEW1N Hızlı Favoriler"
+        message:(g_favTitles.count > 0 ? @"Tek tıkla çalıştır / aç-kapa:" : @"Henüz favori yok!\nMenüde herhangi bir özelliğe UZUN BASARAK ⭐ favorilere ekle.")
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    if (ac.popoverPresentationController) {
+        ac.popoverPresentationController.sourceView = self.fab;
+        ac.popoverPresentationController.sourceRect = self.fab.bounds;
+    }
+    int addedCnt = 0;
+    for (NSString *fav in g_favTitles) {
+        if (addedCnt >= 12) break;
+        UIView *match = nil;
+        for (UIView *v in self.contentView.subviews) {
+            if (v.tag == 5999 || (v.tag >= 5000 && v.tag < 6000)) continue;
+            if ([few1n_viewOrigTitle(v) isEqualToString:fav]) { match = v; break; }
+        }
+        if (!match) continue;
+        addedCnt++;
+        BOOL isAct = few1n_isRowActive(match);
+        NSString *lbl = [NSString stringWithFormat:@"%@%@", isAct ? @"🟢 " : @"⭐ ", fav];
+        [ac addAction:[UIAlertAction actionWithTitle:lbl style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            few1n_triggerRowView(match);
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:@"📂 Tam Menüyü Aç" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        if (self.panel.hidden) [self toggle];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Kapat" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:ac];
+}
+
+// v120.1 + v122: OTA hideSection/hideMenuRow/renameMenuRow + Favoriler/Aktifler/Arama tam destekli.
 - (void)reflowMenu {
-    CGFloat yy = 12; int curSec = -1; BOOL curSecHidden = NO;
+    few1n_loadFavs();
+    [self updateQuickBarUI];
+    BOOL flatMode = (g_menuFilterMode != 0 || g_menuSearchQuery.length > 0);
+    CGFloat yy = 12; int curSec = -1; BOOL curSecHidden = NO; int shownRows = 0;
     for (UIView *v in self.contentView.subviews) {
         NSInteger tg = v.tag;
         if (tg == 5999) {                       // ALT SABIT ALAN (status + restart + log + footer)
             curSec = -1; curSecHidden = NO;
+            if (flatMode) { v.hidden = YES; continue; }
             CGRect f = v.frame; f.origin.y = yy; v.frame = f; v.hidden = NO;
             NSNumber *adv = objc_getAssociatedObject(v, "adv");
             yy += adv ? [adv floatValue] : (v.frame.size.height + 8.0);
@@ -11162,7 +11387,7 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
                 }
             }
             curSecHidden = hid;
-            if (hid) { v.hidden = YES; continue; }
+            if (hid || flatMode) { v.hidden = YES; continue; }
             NSString *dispH = origH;
             if (g_liveRenamedRows && g_liveRenamedRows.count > 0) {
                 for (NSString *pat in g_liveRenamedRows) {
@@ -11178,8 +11403,28 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
         }
         // SATIR: bolum gizliyse veya satir OTA ile gizlendiyse sakla
         if (curSecHidden) { v.hidden = YES; continue; }
+        NSString *origR = few1n_viewOrigTitle(v);
+        // v122: Her satira tek seferlik uzun-basma (Favori) + ⭐ rozeti bagla
+        if (origR.length > 0 && !objc_getAssociatedObject(v, "favBound")) {
+            UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onRowLongPress:)];
+            lp.minimumPressDuration = 0.45;
+            [v addGestureRecognizer:lp];
+            objc_setAssociatedObject(v, "favBound", @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        BOOL isFav = few1n_isFavTitle(origR);
+        UILabel *star = (UILabel*)[v viewWithTag:9955];
+        if (isFav) {
+            if (!star) {
+                star = [[UILabel alloc] initWithFrame:CGRectMake(4, 3, 14, 14)];
+                star.tag = 9955; star.text = @"⭐"; star.font = [UIFont systemFontOfSize:9];
+                star.userInteractionEnabled = NO;
+                [v addSubview:star];
+            }
+            star.hidden = NO;
+        } else if (star) {
+            star.hidden = YES;
+        }
         if (tg != 7770) {
-            NSString *origR = few1n_viewOrigTitle(v);
             if (g_liveHiddenRows && g_liveHiddenRows.count > 0 && origR.length > 0) {
                 BOOL rowHid = NO;
                 for (NSString *pat in g_liveHiddenRows) {
@@ -11200,13 +11445,37 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
                 }
             }
         }
-        BOOL vis = (curSec < 0) || (curSec < 24 && g_secOpen[curSec]);
+        BOOL vis = NO;
+        if (g_menuSearchQuery.length > 0) {
+            vis = origR.length > 0 && [origR localizedCaseInsensitiveContainsString:g_menuSearchQuery];
+        } else if (g_menuFilterMode == 1) {
+            vis = isFav;
+        } else if (g_menuFilterMode == 2) {
+            vis = few1n_isRowActive(v);
+        } else {
+            vis = (curSec < 0) || (curSec < 24 && g_secOpen[curSec]);
+        }
         if (vis) {
             CGRect f = v.frame; f.origin.y = yy; v.frame = f; v.hidden = NO;
             NSNumber *adv = objc_getAssociatedObject(v, "adv");   // gercek ilerleme (kayma yok)
             yy += adv ? [adv floatValue] : (v.frame.size.height + 8.0);
+            shownRows++;
         } else {
             v.hidden = YES;
+        }
+    }
+    if (self.emptyHintLabel) {
+        if (flatMode && shownRows == 0) {
+            if (g_menuSearchQuery.length > 0) {
+                self.emptyHintLabel.text = [NSString stringWithFormat:@"🔍 '%@' ile eşleşen özellik bulunamadı.\nÜstten '✕ Ara' ile temizleyebilirsin.", g_menuSearchQuery];
+            } else if (g_menuFilterMode == 1) {
+                self.emptyHintLabel.text = @"⭐ Henüz favorin yok!\nHerhangi bir özelliğe UZUN BAS (0.5 sn)\nveya F1 butonuna uzun basarak hızlı aç.";
+            } else {
+                self.emptyHintLabel.text = @"🟢 Şu an açık olan bir hile (toggle) yok.\nAçtığın tüm özellikler burada toplanır.";
+            }
+            self.emptyHintLabel.hidden = NO;
+        } else {
+            self.emptyHintLabel.hidden = YES;
         }
     }
     CGFloat pw = self.panel.bounds.size.width;
