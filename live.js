@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v5.7 — FAVORİLER + HAZIR MOD PAKETLERİ + URP FSR
+// FEW1N LIVE OTA SCRIPT (live.js) v5.8 — 4 YENİ NESİL AI AJANI + FAVORİLER + URP FSR
 // ============================================================================
 
-FEW1N.setMeta("5.7", "⭐ Favoriler & Hızlı Menü + Tek Tık Hazır Paketler + URP FSR + 0 Boşta CPU");
+FEW1N.setMeta("5.8", "🤖 4 AI Ajanı (Moderatör, Hayal Et->Araba, Co-Pilot, Çevirmen) + Favoriler + URP FSR");
 FEW1N.clearActions();
 
 var g_rainbowPaintOn = false;
@@ -1327,6 +1327,204 @@ addBtn("preset_cool_pack", "❄️ Hazır Paket: Uzun Oyun / Soğuk (45 FPS FSR 
     });
 });
 
-// v5.7: Başlangıçta aktif JS işi yoksa native liveTick'i duraklat (0 boşta CPU/JSC geçişi)
+// ============================================================================
+// 🤖 4 YENİ NESİL AI AJANI (v5.8 — Hem Jailbreak Hem Sideload Uyumlu!)
+// ============================================================================
+var g_aiModOn = false;
+var g_aiModWarns = {};
+var kToxicWords = [
+    "amk", "aq", "oc", "oç", "orospu", "piç", "pic", "sikeyim", "sikerim", "sikim",
+    "yarrak", "yarak", "ananı", "anani", "bacını", "bacini", "göt", "kahpe", "pezevenk"
+];
+
+function stripHtmlTags(s) {
+    return String(s || "").replace(/<[^>]*>/g, "").trim();
+}
+
+function handleIncomingChatForAiMod(rawLine) {
+    if (!g_aiModOn || !rawLine) return;
+    var clean = stripHtmlTags(rawLine);
+    if (!clean) return;
+    var colon = clean.indexOf(":");
+    var sender = colon > 0 ? clean.substring(0, colon).trim() : "";
+    var msgTxt = colon > 0 ? clean.substring(colon + 1).trim() : clean;
+    if (!msgTxt) return;
+    var low = msgTxt.toLowerCase();
+    var hitWord = "";
+    for (var i = 0; i < kToxicWords.length; i++) {
+        var re = new RegExp("(^|\\s|[.,!?])" + kToxicWords[i] + "($|\\s|[.,!?])", "i");
+        if (re.test(low)) { hitWord = kToxicWords[i]; break; }
+    }
+    if (!hitWord) return;
+    var nSender = normalizeNick(sender);
+    if (!nSender) return;
+    var pls = FEW1N.players() || [];
+    var target = null;
+    for (var j = 0; j < pls.length; j++) {
+        if (normalizeNick(pls[j].name) === nSender) { target = pls[j]; break; }
+    }
+    if (!target) return;
+    var wKey = String(target.actor);
+    g_aiModWarns[wKey] = (g_aiModWarns[wKey] || 0) + 1;
+    if (g_aiModWarns[wKey] === 1) {
+        if (FEW1N.sendChat) {
+            FEW1N.sendChat("<color=#FFAA00><b>[🛡️ AI MOD]</b></color> <color=#FFFFFF>" + target.name + ", küfür yasak! Tekrarda otomatik ban + kick!</color>");
+        }
+        FEW1N.log("AI Mod uyardı: " + target.name);
+    } else {
+        var uid = target.uid || getPlayerUserId(target.actor);
+        var fp = getActorCarFingerprint(target.actor);
+        addPermBanEntry(target.name, uid, fp);
+        g_autoBanVkOn = true;
+        sendVoteKickToActor(target.actor);
+        if (FEW1N.sendChat) {
+            FEW1N.sendChat("<color=#FF2244><b>[🛡️ AI MOD]</b></color> <color=#FFFFFF>" + target.name + " küfür nedeniyle kalıcı banlandı + VoteKick atıldı!</color>");
+        }
+        FEW1N.log("AI Mod banladı + VoteKick: " + target.name);
+    }
+}
+
+if (FEW1N.onChatMessage) {
+    FEW1N.onChatMessage(handleIncomingChatForAiMod);
+}
+
+if (_origAddTog || _origAddTogIn) {
+    var _amCur = addTogIn("🛡️", "ai_room_mod", "🛡️ AI Oda Moderatörü (Oto Küfür Uyarı & Ban)", "Odada küfür edeni 1. seferde uyarır, tekrarda otomatik Kalıcı Ban + VoteKick atar", false, function (isOn) {
+        g_aiModOn = !!isOn;
+        if (g_aiModOn) g_aiModWarns = {};
+    });
+    if (_amCur !== undefined) g_aiModOn = !!_amCur;
+}
+
+// 🎨 AI Hayal Et -> Arabaya Bas (Herkeste Görünen Tam Modifiye + 3D Plaka)
+addBtnIn("🎨", "ai_dream_car", "🎨 AI Hayal Et -> Arabaya Bas (Doğal Dil Tasarım)", "cyan", function () {
+    if (!FEW1N.aiAsk) {
+        FEW1N.alert("⚠️ v123.0 Gerekli", "Bu AI Ajanı için v123.0 dylib güncellemesini kur.");
+        return;
+    }
+    FEW1N.prompt(
+        "🎨 AI Hayal Et -> Arabaya Bas",
+        "Nasıl bir araba teması istersin?\nÖrn: 'Japon gece drift neon', 'Mafya mat siyah altın plaka', 'Polis özel kuvvet'",
+        "Mafya mat siyah altın plaka",
+        "",
+        function (idea) {
+            if (!idea || !idea.trim()) return;
+            var sys = "Sen DreamRoad araba tasarimcisinin. Kullanicinin istedigi temaya gore SADECE JSON dondur: " +
+                "{\"plateText\":\"MAX 10 KARAKTER|ALT SATIR\",\"plateColor\":\"#FFD700\",\"mainRGB\":[r,g,b],\"secRGB\":[r,g,b],\"diskRGB\":[r,g,b],\"chrome\":true/false,\"darkGlass\":true/false}. " +
+                "RGB degerleri 0.0-1.0 arasi float olsun.";
+            FEW1N.aiAsk(sys, idea.trim(), true, function (reply, err) {
+                if (!reply) {
+                    FEW1N.alert("⚠️ AI Hatası", err || "Cevap alınamadı (Sohbet -> AI Ayarları'ndan Groq/Grok API key gir).");
+                    return;
+                }
+                var cfg = null;
+                try { cfg = JSON.parse(reply); } catch (e) {}
+                if (!cfg) { FEW1N.alert("⚠️ JSON Hatası", reply); return; }
+                var m = cfg.mainRGB || [0.05, 0.05, 0.05];
+                var s = cfg.secRGB  || [0.95, 0.78, 0.1];
+                var d = cfg.diskRGB || [0.95, 0.78, 0.1];
+                var pTxt = formatPlateRich(cfg.plateText || "FEW1N|AI", cfg.plateColor || "#FFD700", 250);
+                var tuners = [
+                    { key: "MainColor", value: JSON.stringify({ r: m[0], g: m[1], b: m[2], a: 1 }) },
+                    { key: "SecondaryColor", value: JSON.stringify({ r: s[0], g: s[1], b: s[2], a: 1 }) },
+                    { key: "DiskColor", value: JSON.stringify({ r: d[0], g: d[1], b: d[2], a: 1 }) },
+                    { key: "Chrome", value: cfg.chrome ? "1" : "0" },
+                    { key: "GlassColor", value: JSON.stringify({ r: 0, g: 0, b: 0, a: cfg.darkGlass ? 0.96 : 0.35 }) },
+                    { key: "MPlate", value: JSON.stringify({ country: "TR", plate: pTxt }) }
+                ];
+                if (applyAndSaveToMyCar("AI Tasarım", JSON.stringify({ tuners: tuners }), false)) {
+                    FEW1N.alert("🎨 AI Tasarım Uygulandı!",
+                        "Tema: " + idea.trim() +
+                        "\nPlaka: " + (cfg.plateText || "FEW1N|AI") +
+                        "\nKrom: " + (cfg.chrome ? "AÇIK" : "KAPALI") +
+                        " | Cam: " + (cfg.darkGlass ? "Koyu" : "Normal") +
+                        "\n\n✅ SENDE + HERKESTE anında uygulandı!");
+                }
+            });
+        }
+    );
+});
+
+// 🤖 AI Co-Pilot (Sideload-Uyumlu Doğal Dil Komutanı)
+addBtnIn("💬", "ai_copilot", "🤖 AI Co-Pilot (Doğal Dille Çoklu Mod Kontrolü)", "gold", function () {
+    if (!FEW1N.aiAsk) {
+        FEW1N.alert("⚠️ v123.0 Gerekli", "Bu AI Ajanı için v123.0 dylib güncellemesini kur.");
+        return;
+    }
+    FEW1N.prompt(
+        "🤖 AI Co-Pilot Komutanı",
+        "Ne yapmamı istersin? (Birden fazla şey yazabilirsin)\nÖrn: '60 fps aç, odayı üste taşı, master al, krom yap'",
+        "60 fps aç ve odayı üste taşı",
+        "",
+        function (cmd) {
+            if (!cmd || !cmd.trim()) return;
+            var sys = "Sen FEW1N Mod Co-Pilot'sun. Kullanici emrini SADECE JSON olarak cevir: {\"cmds\":[...]}. " +
+                "Gecerli komutlar: \"fps60\", \"cool45\", \"maxsharp\", \"room_top\", \"claim_master\", \"chrome_on\", \"chrome_off\", " +
+                "\"glass_dark\", \"glass_clear\", \"ai_mod_on\", \"ai_mod_off\", \"auto_ban_on\", \"auto_ban_off\", \"rainbow_on\", \"rainbow_off\".";
+            FEW1N.aiAsk(sys, cmd.trim(), true, function (reply, err) {
+                if (!reply) { FEW1N.alert("⚠️ AI Hatası", err || "API key kontrol et."); return; }
+                var obj = null;
+                try { obj = JSON.parse(reply); } catch (e) {}
+                var list = (obj && obj.cmds && obj.cmds.length) ? obj.cmds : [];
+                if (list.length === 0) { FEW1N.alert("🤖 Anlaşılamadı", "Desteklenen komut bulunamadı."); return; }
+                var done = [];
+                for (var i = 0; i < list.length; i++) {
+                    var c = String(list[i]);
+                    if (c === "fps60") { applyURPGraphicsProfile({ fps: 60, renderScale: 0.85, shadowDist: 30, shadowRes: 1024, cascades: 1, lodBias: 0.9, reflQ: 1, hdr: false, fxaa: true, addLights: 2, label: "⚡ 60 FPS" }); done.push("⚡ 60 FPS FSR"); }
+                    else if (c === "cool45") { applyURPGraphicsProfile({ fps: 45, renderScale: 0.72, shadowDist: 15, shadowRes: 512, cascades: 1, lodBias: 0.7, reflQ: 0, hdr: false, fxaa: false, addLights: 1, label: "❄️ Soğutma" }); done.push("❄️ Soğutma 45 FPS"); }
+                    else if (c === "maxsharp") { applyURPGraphicsProfile({ fps: 60, renderScale: 1.0, shadowDist: 45, shadowRes: 1024, cascades: 2, lodBias: 1.0, reflQ: 1, hdr: true, fxaa: true, addLights: 3, label: "🎨 Max Netlik" }); done.push("🎨 Max Netlik"); }
+                    else if (c === "room_top") { boostMyRoomToTop(true); done.push("🏆 Oda En Üste"); }
+                    else if (c === "claim_master") { FEW1N.claimMaster(); done.push("👑 Master Alındı"); }
+                    else if (c === "chrome_on") { applyAndSaveToMyCar("", JSON.stringify({ tuners: [{ key: "Chrome", value: "1" }] }), false); done.push("✨ Krom AÇIK"); }
+                    else if (c === "chrome_off") { applyAndSaveToMyCar("", JSON.stringify({ tuners: [{ key: "Chrome", value: "0" }] }), false); done.push("✨ Krom KAPALI"); }
+                    else if (c === "glass_dark") { applyAndSaveToMyCar("", JSON.stringify({ tuners: [{ key: "GlassColor", value: "{\"r\":0,\"g\":0,\"b\":0,\"a\":0.96}" }] }), false); done.push("🕶️ Koyu Cam"); }
+                    else if (c === "glass_clear") { applyAndSaveToMyCar("", JSON.stringify({ tuners: [{ key: "GlassColor", value: "{\"r\":0,\"g\":0,\"b\":0,\"a\":0.25}" }] }), false); done.push("🕶️ Şeffaf Cam"); }
+                    else if (c === "ai_mod_on") { g_aiModOn = true; done.push("🛡️ AI Mod AÇIK"); }
+                    else if (c === "ai_mod_off") { g_aiModOn = false; done.push("🛡️ AI Mod KAPALI"); }
+                    else if (c === "auto_ban_on") { g_autoBanVkOn = true; done.push("🗳️ Oto Ban AÇIK"); }
+                    else if (c === "auto_ban_off") { g_autoBanVkOn = false; done.push("🗳️ Oto Ban KAPALI"); }
+                    else if (c === "rainbow_on") { g_rainbowPaintOn = true; done.push("🌈 Gökkuşağı Boya AÇIK"); }
+                    else if (c === "rainbow_off") { g_rainbowPaintOn = false; done.push("🌈 Gökkuşağı Boya KAPALI"); }
+                }
+                syncLiveTickActive();
+                FEW1N.alert("🤖 Co-Pilot Tamamladı!", done.length ? ("Uygulananlar:\n• " + done.join("\n• ")) : "Hiçbir komut uygulanamadı.");
+            });
+        }
+    );
+});
+
+// 🌍 AI Chat Çevirmen (Türkçe -> İngilizce/Rusça/Arapça/Almanca direkt odaya yolla)
+addBtnIn("💬", "ai_translate_send", "🌍 AI Çevir & Odaya Gönder (en/ru/ar/de: mesaj)", "cyan", function () {
+    if (!FEW1N.aiAsk || !FEW1N.sendChat) {
+        FEW1N.alert("⚠️ v123.0 Gerekli", "Bu AI Ajanı için v123.0 dylib güncellemesini kur.");
+        return;
+    }
+    FEW1N.prompt(
+        "🌍 AI Çevir & Odaya Gönder",
+        "Örn: 'ru: yarışalım mı?' veya 'en: araban çok güzel' (dil yazmazsan İngilizce çevirir):",
+        "ru: yarışalım mı?",
+        "",
+        function (txt) {
+            if (!txt || !txt.trim()) return;
+            var s = txt.trim();
+            var lang = "English";
+            var body = s;
+            var m = s.match(/^(en|ru|ar|de|fr|es|tr)\s*:\s*(.+)$/i);
+            if (m) {
+                var map = { en: "English", ru: "Russian", ar: "Arabic", de: "German", fr: "French", es: "Spanish", tr: "Turkish" };
+                lang = map[m[1].toLowerCase()] || "English";
+                body = m[2].trim();
+            }
+            var sys = "Translate the user's racing game chat message naturally into " + lang + ". Return ONLY the translated text, short and casual, no quotes or explanations.";
+            FEW1N.aiAsk(sys, body, false, function (reply, err) {
+                if (!reply) { FEW1N.alert("⚠️ Çeviri Hatası", err || "API key kontrol et."); return; }
+                FEW1N.sendChat(reply);
+                FEW1N.alert("🌍 Gönderildi (" + lang + ")", reply);
+            });
+        }
+    );
+});
+
+// v5.8: Başlangıçta aktif JS işi yoksa native liveTick'i duraklat (0 boşta CPU/JSC geçişi)
 syncLiveTickActive();
 

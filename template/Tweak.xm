@@ -7775,7 +7775,10 @@ static JSContext *g_liveCtx = nil;
 static NSMutableArray<NSDictionary*> *g_liveActions = nil;
 static NSMutableArray<NSMutableDictionary*> *g_liveMenuItems = nil;
 static NSMutableArray<JSValue*> *g_liveTickFns = nil;
+static NSMutableArray<JSValue*> *g_liveChatFns = nil; // v123: FEW1N.onChatMessage callbacks
 static BOOL g_liveTickActive = YES;   // v121 FPS: JS aktif isi yoksa setTickActive(false) ile 0 JSC gecisi
+static void few1n_aiAskCustom(NSString *sysPrompt, NSString *userPrompt, BOOL jsonMode, void(^completion)(NSString *reply, NSString *err));
+static BOOL few1n_sendRoomChat(NSString *message);
 static NSMutableArray<NSString*> *g_liveHiddenRows = nil;
 static NSMutableArray<NSString*> *g_liveHiddenSections = nil;
 static NSMutableDictionary<NSString*, NSString*> *g_liveRenamedRows = nil;
@@ -7943,12 +7946,14 @@ static void few1n_liveSetupContext(void) {
     if (!g_liveActions) g_liveActions = [NSMutableArray array];
     if (!g_liveMenuItems) g_liveMenuItems = [NSMutableArray array];
     if (!g_liveTickFns) g_liveTickFns = [NSMutableArray array];
+    if (!g_liveChatFns) g_liveChatFns = [NSMutableArray array];
     if (!g_liveHiddenRows) g_liveHiddenRows = [NSMutableArray array];
     if (!g_liveHiddenSections) g_liveHiddenSections = [NSMutableArray array];
     if (!g_liveRenamedRows) g_liveRenamedRows = [NSMutableDictionary dictionary];
     [g_liveActions removeAllObjects];
     [g_liveMenuItems removeAllObjects];
     [g_liveTickFns removeAllObjects];
+    [g_liveChatFns removeAllObjects];
     [g_liveHiddenRows removeAllObjects];
     [g_liveHiddenSections removeAllObjects];
     [g_liveRenamedRows removeAllObjects];
@@ -8074,6 +8079,22 @@ static void few1n_liveSetupContext(void) {
     };
     api[@"setTickActive"] = ^(BOOL active) {
         g_liveTickActive = active;
+    };
+    api[@"sendChat"] = ^BOOL(NSString *msg) {
+        return msg.length ? few1n_sendRoomChat(msg) : NO;
+    };
+    api[@"onChatMessage"] = ^(JSValue *fn) {
+        if (!fn || fn.isUndefined || fn.isNull) return;
+        [g_liveChatFns addObject:fn];
+    };
+    api[@"aiAsk"] = ^(NSString *sysPrompt, NSString *userPrompt, BOOL jsonMode, JSValue *cb) {
+        if (!cb || cb.isUndefined || cb.isNull) return;
+        few1n_aiAskCustom(sysPrompt ?: @"", userPrompt ?: @"", jsonMode, ^(NSString *reply, NSString *err) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                g_liveLastErr = @"";
+                [cb callWithArguments:@[(reply ?: @""), (err ?: @"")]];
+            });
+        });
     };
     api[@"rebuildMenu"] = ^{
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -8343,6 +8364,21 @@ static void few1n_liveTick(void) {
             if (g_liveLastErr.length > 0) {
                 FLog([NSString stringWithFormat:@"⚠️ Live onTick hata verdi, durduruluyor: %@", g_liveLastErr]);
                 [g_liveTickFns removeObject:fn];
+            }
+        }
+    }
+}
+
+static void few1n_liveEmitChat(NSString *line) {
+    if (!line.length || !g_liveChatFns || g_liveChatFns.count == 0 || !g_liveCtx) return;
+    @autoreleasepool {
+        NSArray<JSValue*> *fns = [g_liveChatFns copy];
+        for (JSValue *fn in fns) {
+            if (!fn || fn.isUndefined || fn.isNull) continue;
+            g_liveLastErr = @"";
+            [fn callWithArguments:@[line]];
+            if (g_liveLastErr.length > 0) {
+                FLog([NSString stringWithFormat:@"⚠️ Live onChatMessage hata verdi: %@", g_liveLastErr]);
             }
         }
     }
@@ -8650,7 +8686,7 @@ static NSString* few1n_writeFieldOnAllOfClass(NSString *className, NSString *fie
 static NSString* g_groqApiKey = nil;
 static NSString* g_groqModel = nil;  // v114.4: runtime degistirilebilir
 static NSString* const kGroqModelDefault = @"llama-3.3-70b-versatile";  // Groq ucretsiz, Turkce destekli (test edildi)
-static NSString* const kGrokModelDefault = @"grok-4.5";
+static NSString* const kGrokModelDefault = @"grok-3-mini";              // v123: gecerli xAI model ID (eski grok-4.5 404 veriyordu)
 // Provider secim - Groq (ucretsiz) veya Grok (xAI odemeli) veya Custom.
 static NSString* g_apiEndpoint = nil;
 static NSString* const kEndpointGroq = @"https://api.groq.com/openai/v1/chat/completions";
@@ -8690,8 +8726,8 @@ static void few1n_setAiProvider(NSString *endpoint, NSString *model) {
 static inline NSString* kGroqModel(void) {  // Eski isim korunuyor; secili provider'in modelini verir.
     if (g_groqModel && g_groqModel.length > 0) return g_groqModel;
     NSString *m = [[NSUserDefaults standardUserDefaults] stringForKey:@"few1n_groqModel"];
-    // Onceki surumde Grok endpoint'i seciliyken Groq varsayilan modeli kalmis olabilir.
-    if (few1n_isGrokProvider() && (!m || [m isEqualToString:kGroqModelDefault])) m = kGrokModelDefault;
+    // Onceki surumde Grok endpoint'i seciliyken gecersiz/eski model kalmis olabilir.
+    if (few1n_isGrokProvider() && (!m || [m isEqualToString:kGroqModelDefault] || [m isEqualToString:@"grok-4.5"] || [m isEqualToString:@"latest"])) m = kGrokModelDefault;
     if (m && m.length > 0) { g_groqModel = m; return m; }
     g_groqModel = few1n_isGrokProvider() ? kGrokModelDefault : kGroqModelDefault;
     return g_groqModel;
@@ -8702,6 +8738,48 @@ static inline NSString* few1n_groqApiKey(void) {
     NSString *k = [[NSUserDefaults standardUserDefaults] stringForKey:few1n_aiKeyStorageKey()];
     if (k && k.length > 0) { g_groqApiKey = k; return k; }
     return nil;
+}
+
+// v123: OTA AI ajanlari icin genel amacli LLM istemcisi (Groq / Grok / Custom API)
+static void few1n_aiAskCustom(NSString *sysPrompt, NSString *userPrompt, BOOL jsonMode, void(^completion)(NSString *reply, NSString *err)) {
+    NSString *key = few1n_groqApiKey();
+    if (!key || key.length == 0) {
+        if (completion) completion(nil, [NSString stringWithFormat:@"%@ API key ayarlanmamış (Sohbet -> AI Ayarları)", few1n_aiProviderName()]);
+        return;
+    }
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:kApiEndpoint()]];
+    req.HTTPMethod = @"POST";
+    req.timeoutInterval = 12.0;
+    [req setValue:[NSString stringWithFormat:@"Bearer %@", key] forHTTPHeaderField:@"Authorization"];
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    NSMutableDictionary *body = [@{
+        @"model": kGroqModel(),
+        @"messages": @[
+            @{@"role": @"system", @"content": (sysPrompt.length ? sysPrompt : @"Sen yardimci bir Turkce AI asistanisin.")},
+            @{@"role": @"user", @"content": userPrompt ?: @""}
+        ],
+        @"max_tokens": jsonMode ? @400 : @180,
+        @"temperature": jsonMode ? @0.2 : @0.7,
+        @"stream": @NO
+    } mutableCopy];
+    if (jsonMode) body[@"response_format"] = @{@"type": @"json_object"};
+    NSError *jerr = nil;
+    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:&jerr];
+    if (jerr) { if (completion) completion(nil, @"JSON encode hatası"); return; }
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        if (err || !data) { if (completion) completion(nil, err.localizedDescription ?: @"Ağ hatası"); return; }
+        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSHTTPURLResponse *http = [resp isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse*)resp : nil;
+        if (http && (http.statusCode < 200 || http.statusCode >= 300)) {
+            NSDictionary *he = [json isKindOfClass:[NSDictionary class]] ? json[@"error"] : nil;
+            if (completion) completion(nil, [NSString stringWithFormat:@"HTTP %ld: %@", (long)http.statusCode, he[@"message"] ?: @"API hatası"]);
+            return;
+        }
+        NSArray *choices = [json isKindOfClass:[NSDictionary class]] ? json[@"choices"] : nil;
+        NSString *content = (choices.count > 0 && [choices[0] isKindOfClass:[NSDictionary class]]) ? choices[0][@"message"][@"content"] : nil;
+        if (![content isKindOfClass:[NSString class]] || content.length == 0) { if (completion) completion(nil, @"Boş cevap"); return; }
+        if (completion) completion([content stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]], nil);
+    }] resume];
 }
 
 static void few1n_groqAsk(NSString *prompt, void(^completion)(NSString*)) {
@@ -8750,7 +8828,7 @@ static void few1n_groqAsk(NSString *prompt, void(^completion)(NSString*)) {
 }
 
 // v112: Hacker AI - JSON action donduren system prompt ile mod'daki hile'leri tetikle
-static NSString* const kHackerSystem = @"Sen DreamRoad hile bot'usun. Kullanici dogal dilde istedigini yazar, sen SADECE JSON dondurursun (baska hicbir sey yok, aciklama yok). Format: {\"action\":\"NAME\",\"state\":\"on|off|toggle\"}. Coklu istek varsa array: [{\"action\":\"X\",\"state\":\"on\"},{\"action\":\"Y\",\"state\":\"off\"}]. Kullanilabilir action'lar:\n- infinite_nos: sonsuz NOS\n- infinite_fuel: sonsuz yakit\n- no_damage: hasar yok\n- max_rpm: motor max rpm/turbo\n- engine_immortal: motor olmez\n- no_traffic: trafik dursun\n- emissive: parlak emissive boya\n- exhaust_flame: egzoz alev surekli\n- godmode: godmode\n- drift: drift modu\n- fly: ucus\n- noclip: no-clip\n- selektor: far cakma\n- balata: balata sicak sari\n- popbangs: pop bangs egzoz\n- autohorn: otomatik korna\n- brakeglow: balata glow\n- carsize: buyuk arac boyutu\n- speed_low: yavas hiz\n- speed_high: hizli hiz\n- detach: parca sok firlat (action, state gerekmez)\n- teleport_all: herkesi bana teleport (action)\n- hijack: yabanci arac hijack (action)\n- unknown: taninmayan istek\n\nOrnek: 'sonsuz gaz ac' -> {\"action\":\"infinite_nos\",\"state\":\"on\"}\n'trafik dur ve motor olsun' -> [{\"action\":\"no_traffic\",\"state\":\"on\"},{\"action\":\"engine_immortal\",\"state\":\"on\"}]\n'her seyi kapat' -> [{\"action\":\"infinite_nos\",\"state\":\"off\"},{\"action\":\"infinite_fuel\",\"state\":\"off\"},{\"action\":\"no_damage\",\"state\":\"off\"},{\"action\":\"godmode\",\"state\":\"off\"}]\n'herkesi ver' -> {\"action\":\"teleport_all\"}";
+static NSString* const kHackerSystem = @"Sen DreamRoad hile bot'usun. Kullanici dogal dilde istedigini yazar, sen SADECE JSON dondurursun (baska hicbir sey yok, aciklama yok). Format: {\"actions\":[{\"action\":\"NAME\",\"state\":\"on|off|toggle\"}]}. Kullanilabilir action'lar:\n- infinite_nos: sonsuz NOS\n- infinite_fuel: sonsuz yakit\n- no_damage: hasar yok\n- max_rpm: motor max rpm/turbo\n- engine_immortal: motor olmez\n- no_traffic: trafik dursun\n- emissive: parlak emissive boya\n- exhaust_flame: egzoz alev surekli\n- godmode: godmode\n- drift: drift modu\n- fly: ucus\n- noclip: no-clip\n- selektor: far cakma\n- popbangs: pop bangs egzoz\n- autohorn: otomatik korna\n- unknown: taninmayan istek";
 
 static void few1n_hackerAsk(NSString *prompt, void(^completion)(NSArray*)) {
     NSString *key = few1n_groqApiKey();
@@ -8774,18 +8852,21 @@ static void few1n_hackerAsk(NSString *prompt, void(^completion)(NSArray*)) {
     [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
         if (err || !data) { completion(nil); return; }
         NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        NSArray *choices = json[@"choices"];
+        NSArray *choices = [json isKindOfClass:[NSDictionary class]] ? json[@"choices"] : nil;
         if (![choices isKindOfClass:[NSArray class]] || choices.count == 0) { completion(nil); return; }
         NSString *content = choices[0][@"message"][@"content"];
         if (![content isKindOfClass:[NSString class]]) { completion(nil); return; }
-        // parse JSON
         NSData *jd = [content dataUsingEncoding:NSUTF8StringEncoding];
         id parsed = [NSJSONSerialization JSONObjectWithData:jd options:0 error:nil];
         NSMutableArray *actions = [NSMutableArray array];
-        if ([parsed isKindOfClass:[NSDictionary class]]) [actions addObject:parsed];
-        else if ([parsed isKindOfClass:[NSArray class]]) [actions addObjectsFromArray:parsed];
-        // Bazi API "actions" key'li obje dondurebiliyor
-        else if ([parsed isKindOfClass:[NSDictionary class]] && [parsed[@"actions"] isKindOfClass:[NSArray class]]) [actions addObjectsFromArray:parsed[@"actions"]];
+        // v123 FIX: once {"actions":[...]} kontrol et (eskiden olu daldi!)
+        if ([parsed isKindOfClass:[NSDictionary class]] && [parsed[@"actions"] isKindOfClass:[NSArray class]]) {
+            [actions addObjectsFromArray:parsed[@"actions"]];
+        } else if ([parsed isKindOfClass:[NSDictionary class]]) {
+            [actions addObject:parsed];
+        } else if ([parsed isKindOfClass:[NSArray class]]) {
+            [actions addObjectsFromArray:parsed];
+        }
         completion(actions);
     }] resume];
 }
@@ -8880,6 +8961,14 @@ static BOOL few1n_sendRoomChat(NSString *message) {
         void *manager = chatGetInst();
         void *ilMessage = mkStr(message);
         if (!manager || !ilMessage) return NO;
+        // v123: sideload'da kendi gonderdigimiz mesajlara bot tekrar cevap vermesin
+        if (message.length >= 4) {
+            if (!g_recentlySentByMe) g_recentlySentByMe = [NSMutableArray array];
+            @synchronized(g_recentlySentByMe) {
+                [g_recentlySentByMe addObject:message];
+                if (g_recentlySentByMe.count > 15) [g_recentlySentByMe removeObjectAtIndex:0];
+            }
+        }
         chatSend(manager, ilMessage);
         return YES;
     } @catch (...) { return NO; }
@@ -8900,10 +8989,15 @@ static void few1n_replyToRoomAiPrompt(NSString *prompt) {
     few1n_aiAsk(prompt, ^(NSString *reply, NSString *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             g_aiRoomRequestPending = NO;
-            NSString *body = reply.length > 0 ? reply : few1n_chatSafeText(error, 150);
+            // v123 FIX: API key yoksa veya hata donerse odaya hata SPAM'i yapma -> offline few1n_aiReply kullan!
+            NSString *body = reply;
+            if (body.length == 0) {
+                if (error.length > 0) FLog([NSString stringWithFormat:@"🤖 AI hata (offline yedek): %@", error]);
+                body = few1n_aiReply(prompt);
+            }
             NSString *nameCol = [NSString stringWithUTF8String:g_aiNameColorHex];
             NSString *replyCol = [NSString stringWithUTF8String:g_aiReplyColorHex];
-            NSString *finalMsg = [NSString stringWithFormat:@"<color=#%@><b>[AI %@]</b></color> <color=#%@>%@</color>", nameCol, provider, replyCol, body ?: @"Cevap alinamadi"];
+            NSString *finalMsg = [NSString stringWithFormat:@"<color=#%@><b>[AI %@]</b></color> <color=#%@>%@</color>", nameCol, (reply.length ? provider : @"BOT"), replyCol, body ?: @"selam"];
             if (!few1n_sendRoomChat(finalMsg)) FLog(@"🤖 AI cevabi odaya gonderilemedi: ChatManager hazir degil");
         });
     });
@@ -9233,11 +9327,12 @@ static void h_chatFup(void* self, void* msg) {
             if (g_recentlySentByMe) {
                 @synchronized(g_recentlySentByMe) {
                     for (NSString *sent in g_recentlySentByMe) {
-                        if ([received isEqualToString:sent]) { isMine = YES; break; }
+                        if (sent.length >= 4 && ([received isEqualToString:sent] || [received containsString:sent])) { isMine = YES; break; }
                     }
                 }
             }
             if (!isBotMsg && !isMine) {
+                dispatch_async(dispatch_get_main_queue(), ^{ few1n_liveEmitChat(received); });
                 NSString *prompt = few1n_aiPromptFromChat(received);
                 if (prompt) {
                     few1n_replyToRoomAiPrompt(prompt);
@@ -9393,10 +9488,11 @@ static void few1n_pollIncomingChat(void) {
             if (g_recentlySentByMe) {
                 @synchronized(g_recentlySentByMe) {
                     for (NSString *sent in g_recentlySentByMe)
-                        if (sent.length && [line containsString:sent]) { isMine = YES; break; }
+                        if (sent.length >= 4 && [line containsString:sent]) { isMine = YES; break; }
                 }
             }
             if (isMine) continue;
+            few1n_liveEmitChat(line);
             NSString *prompt = few1n_aiPromptFromChat(line);
             if (prompt) { few1n_replyToRoomAiPrompt(prompt); continue; }
             if (isAiChatModeEnabled) {
@@ -11031,7 +11127,7 @@ static UIViewController* few1n_topVC(void) {
     y = [self actionRow:@"🏆  Combo / Skor Şişir (Yarışta Bas)" color:C_GOLD atY:y action:@selector(boostScore)];
     y = [self actionRow:@"🏁  Bitiş Çizgisine Işınlan" color:C_ON atY:y action:@selector(finishTeleport)];
     y = [self actionRow:@"🎯  Tüm Daily Task'leri Tamamla (Claim'e Sen Bas)" color:C_GOLD atY:y action:@selector(completeAllDailyTasks)];
-    y = [self toggle:@"\U0001F4B0  Yarış Ödülünü Büyüt" sub:@"Kazandıkça sunucuya yazmayı dener" key:@"automoney" atY:y action:@selector(tapAutoMoney)];
+    // v123: etkisiz placeholder 'Yarış Ödülünü Büyüt' (isAutoMoneyEnabled) kaldirildi
     self.moneyBtn = [self actionButtonRow:&y];
     [self.moneyBtn addTarget:self action:@selector(addMoneyTap) forControlEvents:UIControlEventTouchUpInside];
     y = [self actionRow:@"✏️  Para Miktarını Ayarla" color:C_CYAN atY:y action:@selector(editMoneyAmount)];
@@ -14032,10 +14128,10 @@ static NSString* rainbowWrap(NSString* text, int idx) {
     [ac addAction:[UIAlertAction actionWithTitle:@"🔧 Model Seç (preset veya custom)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *aa){
         UIAlertController *mp = [UIAlertController alertControllerWithTitle:@"🔧 AI Model Seç" message:[NSString stringWithFormat:@"Aktif: %@ (%@)", kGroqModel(), few1n_aiProviderName()] preferredStyle:UIAlertControllerStyleAlert];
         NSArray *presets = @[
-            @[@"💰 Grok 4.5 (xAI)", @"grok-4.5", kEndpointGrok],
-            @[@"💰 Grok latest (xAI)", @"latest", kEndpointGrok],
+            @[@"💰 Grok 3 Mini (xAI - Hızlı)", @"grok-3-mini", kEndpointGrok],
+            @[@"💰 Grok 3 (xAI - Güçlü)", @"grok-3", kEndpointGrok],
             @[@"🆓 Llama 3.3 70B (Groq)", @"llama-3.3-70b-versatile", kEndpointGroq],
-            @[@"🆓 GPT-OSS 20B (Groq)", @"openai/gpt-oss-20b", kEndpointGroq],
+            @[@"🆓 Llama 3.1 8B (Groq - Çok Hızlı)", @"llama-3.1-8b-instant", kEndpointGroq],
         ];
         for (NSArray *p in presets) {
             NSString *lbl = p[0]; NSString *mn = p[1]; NSString *endpoint = p[2];
