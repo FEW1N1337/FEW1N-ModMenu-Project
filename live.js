@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v5.5 — TEMİZ MENÜ MİMARİSİ (HER ÖZELLİK DOĞRU YERDE!)
+// FEW1N LIVE OTA SCRIPT (live.js) v5.6 — GERÇEK URP + FSR GRAFİK/ISINMA ÇÖZÜMÜ + 0 IDLE CPU
 // ============================================================================
 
-FEW1N.setMeta("5.5", "Temiz Menü Sıralaması (Her Özellik Doğru Sütunda, Sıfır Tekrar) + FPS Soğutma + 4 Katmanlı Ban");
+FEW1N.setMeta("5.6", "URP + AMD FSR 1.0 + Çözünürlük Kilidi + 0 Boşta CPU + Temiz Menü");
 FEW1N.clearActions();
 
 var g_rainbowPaintOn = false;
@@ -21,7 +21,7 @@ var g_turboRoomSeq    = 0;
 var g_turboLastOkMs   = 0;
 var g_turboRoomOpts   = null;
 var g_turboOptsTtlMs  = 0;
-var g_autoBanVkOn     = true;
+var g_autoBanVkOn     = false; // v5.6: varsayılan kapalı (ban listesi eklenince veya açılınca aktif — 0 boşta yük)
 var g_vkSentMap       = {};
 var g_banScanTick     = 0;
 var g_permBansCache   = null;
@@ -49,11 +49,41 @@ var _origAddTogIn = FEW1N.addMenuToggleIn;
 var _origOnTick   = FEW1N.onTick;
 var _origHideRow  = FEW1N.hideMenuRow;
 var _origRename   = FEW1N.renameMenuRow;
+var _masterTickReg = false;
+
+function hasAnyActiveLiveJob() {
+    if (g_rainbowPaintOn || g_rainbowPlateOn || g_policePaintOn ||
+        g_keepRoomTopOn || g_turboRoomOn || g_sniperOn) return true;
+    if (g_autoBanVkOn) {
+        var b = (typeof loadPermBans === "function") ? loadPermBans() : [];
+        if (b && b.length > 0) return true;
+    }
+    return false;
+}
+
+function syncLiveTickActive() {
+    if (FEW1N.setTickActive) {
+        try { FEW1N.setTickActive(hasAnyActiveLiveJob()); } catch (e) {}
+    }
+}
+
+function runMasterLiveTick() {
+    if (!hasAnyActiveLiveJob()) {
+        syncLiveTickActive();
+        return;
+    }
+    for (var i = 0; i < g_regTicks.length; i++) {
+        try { g_regTicks[i](); } catch (e) {}
+    }
+}
 
 if (_origOnTick) {
     FEW1N.onTick = function (fn) {
         g_regTicks.push(fn);
-        return _origOnTick(fn);
+        if (!_masterTickReg) {
+            _masterTickReg = true;
+            _origOnTick(runMasterLiveTick);
+        }
     };
 }
 
@@ -187,14 +217,24 @@ function stealFromActor(actorNr, nick, plateOnly) {
 }
 
 function rawAddBtn(sec, id, title, color, fn) {
-    if (sec && _origAddBtnIn) _origAddBtnIn(sec, id, title, color, fn);
-    else if (_origAddBtn) _origAddBtn(id, title, color, fn);
-    if (_origRegAct) _origRegAct(id, title, fn);
+    var wrapped = function () {
+        var r = fn ? fn.apply(this, arguments) : undefined;
+        syncLiveTickActive();
+        return r;
+    };
+    if (sec && _origAddBtnIn) _origAddBtnIn(sec, id, title, color, wrapped);
+    else if (_origAddBtn) _origAddBtn(id, title, color, wrapped);
+    if (_origRegAct) _origRegAct(id, title, wrapped);
 }
 
 function rawAddTog(sec, id, title, sub, defOn, fn) {
-    if (sec && _origAddTogIn) return _origAddTogIn(sec, id, title, sub, defOn, fn);
-    if (_origAddTog) return _origAddTog(id, title, sub, defOn, fn);
+    var wrapped = function (isOn) {
+        var r = fn ? fn(isOn) : undefined;
+        syncLiveTickActive();
+        return r;
+    };
+    if (sec && _origAddTogIn) return _origAddTogIn(sec, id, title, sub, defOn, wrapped);
+    if (_origAddTog) return _origAddTog(id, title, sub, defOn, wrapped);
     return defOn;
 }
 
@@ -263,9 +303,8 @@ function rebuildOTAMenu() {
             rawAddTog(it.sec, it.id, it.title, it.sub, it.defOn, it.fn);
         }
     }
-    for (var k = 0; k < g_regTicks.length; k++) {
-        if (_origOnTick) _origOnTick(g_regTicks[k]);
-    }
+    if (_origOnTick) _origOnTick(runMasterLiveTick);
+    syncLiveTickActive();
     if (FEW1N.rebuildMenu) FEW1N.rebuildMenu();
 }
 
@@ -286,36 +325,134 @@ var kLegacyHideRows = [
 for (var hIdx = 0; hIdx < kLegacyHideRows.length; hIdx++) hideRow(kLegacyHideRows[hIdx]);
 
 // ============================================================================
-// ❄️ FPS BOOST & TELEFON SOĞUTMA (🎥 KAMERA, PERFORMANS & GRAFİK Sütunu)
+// ❄️ GERÇEK UNITY 6 URP + AMD FSR 1.0 + ÇÖZÜNÜRLÜK KİLİDİ & SOĞUTMA (v5.6)
 // ============================================================================
-function applyGraphicsProfile(fps, qualityLvl, aaLvl, shadowDist, label) {
+// Telefon ısınınca Unity AdaptivePerformance çözünürlüğü otomatik çamurlaştırıyor.
+// Bu profil: (1) URP asset'te MSAA'yı gerçek kapatır (1=Disabled), (2) RenderScale +
+// AMD FSR 1.0 keskinleştirme ile GPU yükünü %30-50 azaltıp görüntüyü NET tutar,
+// (3) AdaptivePerformance'ı kapatıp çözünürlük düşmesini KİLİTLER,
+// (4) DualReflections yansıma + Blur yükünü kısar.
+function applyURPGraphicsProfile(opts) {
+    var fps = opts.fps || 60;
+    var rScale = opts.renderScale || 0.85;
+    var shadowDist = opts.shadowDist !== undefined ? opts.shadowDist : 30.0;
+    var shadowRes = opts.shadowRes || 1024;
+    var cascades = opts.cascades || 1;
+    var lodBias = opts.lodBias || 0.85;
+    var reflQ = opts.reflQ !== undefined ? opts.reflQ : 1;
+    var hdr = !!opts.hdr;
+    var useFsr = rScale < 0.99;
+
+    // 1) FPS & VSync & LOD
     FEW1N.invoke("", "UnityEngine", "Application", "set_targetFrameRate", [fps]);
     FEW1N.invoke("", "UnityEngine", "QualitySettings", "set_vSyncCount", [0]);
-    if (qualityLvl >= 0) {
-        FEW1N.invoke("", "UnityEngine", "QualitySettings", "SetQualityLevel", [qualityLvl, true]);
-    }
-    FEW1N.invoke("", "UnityEngine", "QualitySettings", "set_antiAliasing", [aaLvl]);
-    FEW1N.invoke("", "UnityEngine", "QualitySettings", "set_shadowDistance", [shadowDist]);
+    FEW1N.invoke("", "UnityEngine", "QualitySettings", "set_lodBias", [lodBias]);
+
+    // 2) AdaptivePerformance çözünürlük düşüşünü KİLİTLE (ekranın bulanıklaşmasını engeller!)
+    try {
+        FEW1N.invoke("", "UnityEngine.AdaptivePerformance", "AdaptivePerformanceRenderSettings", "set_RenderScaleMultiplier", [1.0]);
+        FEW1N.invoke("", "UnityEngine.AdaptivePerformance", "AdaptivePerformanceRenderSettings", "set_MaxShadowDistanceMultiplier", [1.0]);
+        FEW1N.invoke("", "UnityEngine.AdaptivePerformance", "AdaptivePerformanceRenderSettings", "set_MainLightShadowmapResolutionMultiplier", [1.0]);
+        FEW1N.invoke("", "UnityEngine.AdaptivePerformance", "AdaptivePerformanceRenderSettings", "set_MainLightShadowCascadesCountBias", [0]);
+        FEW1N.invoke("", "UnityEngine.AdaptivePerformance", "AdaptivePerformanceRenderSettings", "set_AntiAliasingQualityBias", [0]);
+        var apInst = FEW1N.invoke("", "UnityEngine.AdaptivePerformance", "Holder", "get_Instance", []);
+        if (apInst) {
+            var idxr = FEW1N.invoke(apInst, "UnityEngine.AdaptivePerformance", "IAdaptivePerformance", "get_Indexer", []);
+            if (idxr) FEW1N.invoke(idxr, "UnityEngine.AdaptivePerformance", "AdaptivePerformanceIndexer", "UnapplyAllScalers", []);
+        }
+    } catch (e) {}
+
+    // 3) Unity 6 URP Asset ayarları (UniversalRenderPipelineAsset)
+    var urpOk = false;
+    try {
+        var urp = FEW1N.invoke("", "UnityEngine.Rendering.Universal", "UniversalRenderPipeline", "get_asset", []);
+        if (!urp) urp = FEW1N.invoke("", "UnityEngine.Rendering", "GraphicsSettings", "get_currentRenderPipeline", []);
+        if (urp) {
+            urpOk = true;
+            var U = "UniversalRenderPipelineAsset";
+            var UNS = "UnityEngine.Rendering.Universal";
+            FEW1N.invoke(urp, UNS, U, "set_useAdaptivePerformance", [false]);
+            FEW1N.invoke(urp, UNS, U, "set_renderScale", [rScale]);
+            // AMD FSR 1.0 (UpscalingFilterSelection.FSR = 3) — düşük yükte cam gibi netlik!
+            FEW1N.invoke(urp, UNS, U, "set_upscalingFilter", [useFsr ? 3 : 0]);
+            if (useFsr) {
+                FEW1N.invoke(urp, UNS, U, "set_fsrOverrideSharpness", [true]);
+                FEW1N.invoke(urp, UNS, U, "set_fsrSharpness", [0.85]);
+            }
+            // URP MSAA: 1 = Disabled (0 geçersizdir!) — Apple GPU TBDR bant genişliği & ısı tasarrufu
+            FEW1N.invoke(urp, UNS, U, "set_msaaSampleCount", [1]);
+            FEW1N.invoke(urp, UNS, U, "set_shadowDistance", [shadowDist]);
+            FEW1N.invoke(urp, UNS, U, "set_mainLightShadowmapResolution", [shadowRes]);
+            FEW1N.invoke(urp, UNS, U, "set_shadowCascadeCount", [cascades]);
+            FEW1N.invoke(urp, UNS, U, "set_supportsHDR", [hdr]);
+            FEW1N.invoke(urp, UNS, U, "set_hdrColorBufferPrecision", [0]); // 32-bit R11G11B10F
+            FEW1N.invoke(urp, UNS, U, "set_maxAdditionalLightsCount", [opts.addLights !== undefined ? opts.addLights : 2]);
+        }
+    } catch (e) {}
+
+    // 4) Kamera FXAA (MSAA yerine ucuz kenar yumuşatma)
+    try {
+        var cam = FEW1N.invoke("", "UnityEngine", "Camera", "get_main", []);
+        if (cam) {
+            var camData = FEW1N.invoke("", "UnityEngine.Rendering.Universal", "CameraExtensions", "GetUniversalAdditionalCameraData", [cam]);
+            if (camData) {
+                FEW1N.invoke(camData, "UnityEngine.Rendering.Universal", "UniversalAdditionalCameraData", "set_antialiasing", [opts.fxaa ? 1 : 0]);
+            }
+        }
+    } catch (e) {}
+
+    // 5) Oyun içi ağır yansıma (DualReflections) + Blur kapat
+    try {
+        var sms = FEW1N.findObjects("", "SettingsManager");
+        if (sms && sms.length > 0) {
+            FEW1N.invoke(sms[0], "", "SettingsManager", "SetReflectionQuality", [reflQ]);
+            FEW1N.invoke(sms[0], "", "SettingsManager", "SetBlur", [0]);
+        }
+        var uxs = FEW1N.findObjects("", "ux");
+        if (uxs && uxs.length > 0) {
+            FEW1N.invoke(uxs[0], "", "ux", "mxr", [reflQ <= 1 ? 1 : 0]);
+        }
+    } catch (e) {}
+
     if (fps <= 45) {
         g_rainbowPaintOn = false;
         g_policePaintOn = false;
         g_rainbowPlateOn = false;
+        syncLiveTickActive();
     }
-    FEW1N.alert(label,
-        "• Hedef FPS: " + fps +
-        "\n• Anti-Aliasing: " + (aaLvl === 0 ? "KAPALI (Hızlı)" : (aaLvl + "x")) +
-        "\n• Gölge Mesafesi: " + shadowDist + "m" +
-        (qualityLvl >= 0 ? ("\n• Grafik Seviyesi: " + (qualityLvl === 0 ? "En Düşük (Soğuk)" : qualityLvl)) : "") +
-        "\n\n✅ GPU & işlemci yükü düşürüldü!"
+
+    FEW1N.alert(opts.label,
+        "• Hedef FPS: " + fps + " (VSync Kapalı)" +
+        "\n• Çözünürlük (URP): %" + Math.round(rScale * 100) + (useFsr ? " + AMD FSR 1.0 Netleştirme" : " (Tam Netlik)") +
+        "\n• Çözünürlük Düşme Kilidi: AÇIK (AdaptivePerf Kapalı)" +
+        "\n• MSAA: KAPALI (URP=1)" + (opts.fxaa ? " + Hafif FXAA" : "") +
+        "\n• Gölge: " + shadowDist + "m / " + shadowRes + "px | Blur: KAPALI" +
+        "\n• URP Motoru: " + (urpOk ? "✅ Bağlandı" : "⚠️ Temel Mod")
     );
 }
 
-addBtnIn("🎥", "fps_cool_mode", "❄️ Telefon Soğutma Modu (45 FPS + Düşük Grafik)", "cyan", function () {
-    applyGraphicsProfile(45, 0, 0, 0.0, "❄️ Telefon Soğutma Aktif!");
+addBtnIn("🎥", "fps_smooth_60", "⚡ Stabil 60 FPS + Net Grafik (FSR %85 + Çözünürlük Kilidi)", "green", function () {
+    applyURPGraphicsProfile({
+        fps: 60, renderScale: 0.85, shadowDist: 30.0, shadowRes: 1024, cascades: 1,
+        lodBias: 0.90, reflQ: 1, hdr: false, fxaa: true, addLights: 2,
+        label: "⚡ Stabil 60 FPS + Net Grafik Aktif!"
+    });
 });
 
-addBtnIn("🎥", "fps_smooth_60", "⚡ Akıcı 60 FPS Modu (AA & Ağır Gölge Kapalı)", "green", function () {
-    applyGraphicsProfile(60, -1, 0, 20.0, "⚡ Akıcı 60 FPS Aktif!");
+addBtnIn("🎥", "fps_cool_mode", "❄️ Telefon Soğutma Modu (45 FPS + FSR %72 + MSAA/Blur Kapalı)", "cyan", function () {
+    applyURPGraphicsProfile({
+        fps: 45, renderScale: 0.72, shadowDist: 15.0, shadowRes: 512, cascades: 1,
+        lodBias: 0.70, reflQ: 0, hdr: false, fxaa: false, addLights: 1,
+        label: "❄️ Telefon Soğutma Modu Aktif!"
+    });
+});
+
+addBtnIn("🎥", "fps_max_sharp_60", "🎨 Maksimum Netlik 60 FPS (%100 Çözünürlük Kilidi)", "gold", function () {
+    applyURPGraphicsProfile({
+        fps: 60, renderScale: 1.0, shadowDist: 45.0, shadowRes: 1024, cascades: 2,
+        lodBias: 1.0, reflQ: 1, hdr: true, fxaa: true, addLights: 3,
+        label: "🎨 Maksimum Netlik 60 FPS Aktif!"
+    });
 });
 
 // ============================================================================
@@ -577,7 +714,7 @@ addBtnIn("🛡️", "perm_ban_pick", "🚫 Kalıcı Banla + Oylama Gönder (Kiş
 });
 
 if (_origAddTog || _origAddTogIn) {
-    var _abCur = addTogIn("🛡️", "auto_ban_votekick", "🗳️ Oto Ban-VoteKick (ID + Nick + Plaka + Araç)", "Banlı kişi isim değiştirse bile ID/Plaka/Araç izinden tanıyıp otomatik VoteKick atar", true, function (isOn) {
+    var _abCur = addTogIn("🛡️", "auto_ban_votekick", "🗳️ Oto Ban-VoteKick (ID + Nick + Plaka + Araç)", "Banlı kişi isim değiştirse bile ID/Plaka/Araç izinden tanıyıp otomatik VoteKick atar", false, function (isOn) {
         g_autoBanVkOn = !!isOn;
         if (g_autoBanVkOn) { g_scannedActors = {}; scanAndVoteKickBanned(); }
     });
@@ -1159,3 +1296,7 @@ if ((_origAddTog || _origAddTogIn) && FEW1N.onTick) {
         boostMyRoomToTop(true);
     });
 }
+
+// v5.6: Başlangıçta aktif JS işi yoksa native liveTick'i duraklat (0 boşta CPU/JSC geçişi)
+syncLiveTickActive();
+

@@ -11,6 +11,7 @@
 #include <stdlib.h>   // free() — il2cpp_type_get_name malloc'lu string dondurur
 #include <dlfcn.h>
 #include <math.h>
+#include <os/lock.h>     // v121: os_unfair_lock (sinif onbellegi + log kilidi)
 #import <objc/runtime.h>
 #import "Offsets.h"
 
@@ -579,12 +580,18 @@ static int hookFailCount = 0;
 
 // ===== EKRAN LOGU (menude gosterilir) =====
 static NSMutableArray<NSString*>* gLog = nil;
+// v121 FPS: NSLog her cagrida syslog/os_log IPC yapar (ana thread'de ms'lerce blok).
+// Varsayilan KAPALI; ekran logu (gLog) aynen calisir. Thread-safe kilit eklendi.
+static bool g_flogNSLog = false;
+static os_unfair_lock g_flogLock = OS_UNFAIR_LOCK_INIT;
 static void FLog(NSString* line) {
     if (!line) return;
-    NSLog(@"[FEW1N] %@", line);
+    if (g_flogNSLog) NSLog(@"[FEW1N] %@", line);
+    os_unfair_lock_lock(&g_flogLock);
     if (!gLog) gLog = [NSMutableArray new];
     [gLog addObject:line];
     if (gLog.count > 250) [gLog removeObjectAtIndex:0];
+    os_unfair_lock_unlock(&g_flogLock);
 }
 
 // ===== IL2CPP API (iGameGod tarzi - isimle bul, runtime_invoke ile cagir) =====
@@ -777,7 +784,7 @@ static void* few1n_typeObjOf(void* cls) {
 // dereference eder -> SIGSEGV. Obj-C @try/@catch bir donanim sinyalini (SIGSEGV) YAKALAYAMAZ,
 // bu yuzden oyun aninda coker (balata/motor/emissive/trafik/scan/write hepsi bu yuzden atiyordu).
 // Cozum: tum assembly image'lerini gezip GECERLI img ile ara; bulunamazsa isimle tam tarama.
-static void* few1n_classAnyImage(const char* ns, const char* name) {
+static void* few1n_classAnyImageScan(const char* ns, const char* name) {
     if (!name || !i_class_from_name || !i_domain_get || !i_domain_get_assemblies || !i_assembly_get_image) return NULL;
     @try {
         void* domain = i_domain_get();
@@ -802,6 +809,50 @@ static void* few1n_classAnyImage(const char* ns, const char* name) {
     } @catch (...) {}
     return NULL;
 }
+// v121 FPS: few1n_classAnyImage ONBELLEGI. 237 cagri noktasi her seferinde 174 assembly
+// (ve bulunamazsa TUM siniflari) tariyordu. Simdi: bulunan -> kalici, bulunamayan -> 30sn negatif.
+#define FEW1N_CC_SLOTS 1024
+typedef struct { uint64_t h; char* key; void* cls; double negUntil; } Few1nClassSlot;
+static Few1nClassSlot g_classCache[FEW1N_CC_SLOTS];
+static os_unfair_lock g_classCacheLock = OS_UNFAIR_LOCK_INIT;
+static void few1n_classCacheClear(void) {
+    os_unfair_lock_lock(&g_classCacheLock);
+    for (int i = 0; i < FEW1N_CC_SLOTS; i++) { if (g_classCache[i].key) free(g_classCache[i].key); }
+    memset(g_classCache, 0, sizeof(g_classCache));
+    os_unfair_lock_unlock(&g_classCacheLock);
+}
+static void* few1n_classAnyImage(const char* ns, const char* name) {
+    if (!name || !i_class_from_name || !i_domain_get || !i_domain_get_assemblies || !i_assembly_get_image) return NULL;
+    char key[256];
+    snprintf(key, sizeof(key), "%s|%s", ns ? ns : "", name);
+    uint64_t h = 1469598103934665603ULL;
+    for (const char* p = key; *p; p++) { h ^= (uint8_t)*p; h *= 1099511628211ULL; }
+    if (h == 0) h = 1;
+    double now = CACurrentMediaTime();
+    os_unfair_lock_lock(&g_classCacheLock);
+    for (int k = 0; k < 16; k++) {
+        Few1nClassSlot* s = &g_classCache[(h + k) & (FEW1N_CC_SLOTS - 1)];
+        if (!s->h) break;
+        if (s->h == h && s->key && strcmp(s->key, key) == 0) {
+            if (s->cls) { void* c = s->cls; os_unfair_lock_unlock(&g_classCacheLock); return c; }
+            if (now < s->negUntil) { os_unfair_lock_unlock(&g_classCacheLock); return NULL; }
+            break;
+        }
+    }
+    os_unfair_lock_unlock(&g_classCacheLock);
+    void* c = few1n_classAnyImageScan(ns, name);
+    os_unfair_lock_lock(&g_classCacheLock);
+    for (int k = 0; k < 16; k++) {
+        Few1nClassSlot* s = &g_classCache[(h + k) & (FEW1N_CC_SLOTS - 1)];
+        if (!s->h || (s->h == h && s->key && strcmp(s->key, key) == 0)) {
+            if (!s->h) { s->h = h; s->key = strdup(key); }
+            s->cls = c; s->negUntil = c ? 0 : now + (g_il2cppReady ? 30.0 : 2.0);
+            break;
+        }
+    }
+    os_unfair_lock_unlock(&g_classCacheLock);
+    return c;
+}
 static void* g_mFindObjectOfType = NULL;   // UnityEngine.Object.FindObjectOfType(Type)
 static void* g_mFindObjInactive  = NULL;   // FindObjectOfType(Type, bool includeInactive)
 static void* g_mFindAnyByType    = NULL;   // FindAnyObjectByType(Type)
@@ -811,7 +862,7 @@ static void* g_carInputTypeObj   = NULL;   // typeof(CarPlayerInput)
 // v114.23: class layout'lari il2cpp metadata'sindan cozer (asagida tanimli).
 static void few1n_resolveFieldOffsets(void);
 
-static void few1n_initIl2cpp(void) {
+static void few1n_initIl2cppImpl(void) {
     i_domain_get                = (void*(*)(void))dlsym(RTLD_DEFAULT, "il2cpp_domain_get");
     i_domain_get_assemblies     = (void**(*)(void*,unsigned long*))dlsym(RTLD_DEFAULT, "il2cpp_domain_get_assemblies");
     i_assembly_get_image        = (const void*(*)(void*))dlsym(RTLD_DEFAULT, "il2cpp_assembly_get_image");
@@ -1243,9 +1294,8 @@ static void few1n_initIl2cpp(void) {
                 FLog([NSString stringWithFormat:@"Photon.Hashtable bulundu: cls=%p ctor=%p setItem=%p", ht, g_mHashtableCtor, g_mHashtableSetItem]);
             }
         }
-        // ONEMLI: araba tipleri de bulunana kadar DURMA (ayri assembly'de olabilir)
-        if (g_mSetTS && g_mRbSetVel && g_mSetRichText && g_roomOptionsClass &&
-            g_carDriveTypeObj && g_carInputTypeObj && g_mCamGetMain) break;
+        // v121 FPS: erken break KALDIRILDI — init artik TEK SEFER (one-shot) calisiyor,
+        // bu yuzden tum assembly'ler bir kerede taranir; 1.5sn'de bir yeniden tarama YOK.
     }
     g_il2cppReady = (g_mSetTS != NULL);
     // v114.23: sabit offset yerine class layout'unu metadata'dan cek. Oyun
@@ -1254,6 +1304,22 @@ static void few1n_initIl2cpp(void) {
     FLog([NSString stringWithFormat:@"il2cpp bitti: carTip=%@ inputTip=%@ (taranan sinif=%ld)",
           g_carDriveTypeObj ? @"VAR" : @"YOK", g_carInputTypeObj ? @"VAR" : @"YOK", g_classScanned]);
     if (!g_il2cppReady) FLog(@"UnityEngine.Time bulunamadi");
+}
+
+// v121 FPS: ONE-SHOT il2cpp init. Eskiden tick() her 1.5sn'de bir (lobi/garaj boyunca
+// SURESIZ) 35 dlsym + 174 assembly + 7 WheelGlow tam sinif taramasi yapiyordu -> ana
+// thread donmasi/kasma. Artik basarili tam taramadan sonra bir daha calismaz.
+static bool g_il2cppScanDone = false;
+static void few1n_classCacheClear(void);
+static void few1n_initIl2cpp(void) {
+    if (g_il2cppScanDone) return;
+    few1n_initIl2cppImpl();
+    if (g_il2cppReady) g_il2cppScanDone = true;
+}
+static void few1n_initIl2cppForce(void) {
+    g_il2cppScanDone = false;
+    few1n_classCacheClear();
+    few1n_initIl2cpp();
 }
 
 // v85: Photon Hashtable helper — string-string dict'i il2cpp Photon.Hashtable'a cevirir
@@ -2746,6 +2812,7 @@ static void* few1n_methodCodeAddr(void* m) {
 // Namespace bos "" ise tum image'lardan class taranir.
 static void safeHookByName(const char* ns, const char* class_name, const char* method_name, int argc,
                             void* replacement, void** original, const char* label) {
+    if (g_hooksDead) { hookFailCount++; return; }   // v121: sideload'da 99 bos taramayi atla
     char logbuf[256];
     snprintf(logbuf, sizeof(logbuf), "%s [%s.%s(%d args)]",
              label ?: "", class_name ?: "?", method_name ?: "?", argc);
@@ -2780,6 +2847,7 @@ static void safeHookBySig(const char* ns, const char* class_name,
                           const char* retType, const char** params,
                           const char* const* exclude,
                           void* replacement, void** original, const char* label) {
+    if (g_hooksDead) { hookFailCount++; return; }   // v121: sideload'da bos taramayi atla
     char logbuf[256];
     snprintf(logbuf, sizeof(logbuf), "%s [%s(%d args)]",
              label ?: "", class_name ?: "?", argc);
@@ -3835,13 +3903,13 @@ static void few1n_addBan(NSString *nick) {
 static double g_lastBanScan = 0;
 static void few1n_enforceBans(void) {
     if (!isAutoBanEnabled) return;
+    few1n_loadBans();
+    if (g_banNicks.count == 0) return;   // v121 FPS: ban listesi bossa 0 IL2CPP cagrisi
     if (!pn_getInRoom || !pn_getInRoom()) return;
     if (!pn_getPlayerListOthers || !i_runtime_invoke || !ply_getNickName) return;
     double now = CACurrentMediaTime();
     if (now - g_lastBanScan < 2.0) return;   // throttle
     g_lastBanScan = now;
-    few1n_loadBans();
-    if (g_banNicks.count == 0) return;
     @try {
         void* pa = pn_getPlayerListOthers();
         if (!ptrOk(pa)) return;
@@ -3910,9 +3978,10 @@ static void few1n_forceRoomRichText(void) {
             void* nameText = *(void**)((uintptr_t)ln + OFFR_RL_NAMETEXT);
             void* mapText  = *(void**)((uintptr_t)ln + OFFR_RL_MAPTEXT);
             void* pCount   = *(void**)((uintptr_t)ln + OFFR_RL_PLAYERCOUNT);
-            if (unityAlive(nameText)) setRichTextIl(nameText, true);
-            if (unityAlive(mapText))  setRichTextIl(mapText, true);
-            if (unityAlive(pCount))   setRichTextIl(pCount, true);
+            // v121 FPS: +0x342 (m_isRichText) zaten 1 ise pahali set_richText invoke etme
+            if (unityAlive(nameText) && *(unsigned char*)((uintptr_t)nameText + 0x342) != 1) setRichTextIl(nameText, true);
+            if (unityAlive(mapText)  && *(unsigned char*)((uintptr_t)mapText  + 0x342) != 1) setRichTextIl(mapText, true);
+            if (unityAlive(pCount)   && *(unsigned char*)((uintptr_t)pCount   + 0x342) != 1) setRichTextIl(pCount, true);
         }
     } @catch (...) {}
 }
@@ -4009,12 +4078,16 @@ static inline bool unityAlive(void* obj) {
 static void* few1n_findByType(void* typeObj) {
     if (!typeObj || !i_runtime_invoke) return NULL;
     void* r = NULL;
+    // v121 FPS: Yol 1 (pasifler dahil) bir kez calistigi kanitlaninca NULL donus "sahnede yok"
+    // demektir -> diger 3 tam sahne taramasini (Yol 2-4) yapma. Eskiden her miss = 4 tarama.
+    static bool s_inactiveWorks = false;
     // Yol 1 - FindObjectOfType Type,true : pasif nesneleri de bulur
     if (g_mFindObjInactive) {
         bool inc = true;
         void* a[2]; a[0] = typeObj; a[1] = &inc;
         @try { r = few1n_safeInvoke(g_mFindObjInactive, NULL, a); } @catch (...) {}
-        if (r) return r;
+        if (r) { s_inactiveWorks = true; return r; }
+        if (s_inactiveWorks) return NULL;
     }
     // Yol 2 - FindObjectOfType Type
     if (g_mFindObjectOfType) {
@@ -4254,10 +4327,16 @@ static void few1n_findCar(void) {
         // Her tick g_rb'yi dogrula, oldayse temizle (yedek yol yeniden bulur).
         if (g_rb && !unityAlive(g_rb)) g_rb = NULL;
 
+        // v121 FPS: araba YOKKEN (lobi/garaj/menu) her 0.3sn'de 4-8 tam sahne taramasi
+        // yapiliyordu. Artik araba yoksa 1.2sn'de bir ara (sahneye girince ~1sn icinde bulur).
+        { static int s_miss = 0;
+          if (!unityAlive(g_rb)) { if ((++s_miss % 4) != 1) return; } else s_miss = 0; }
+
         // ===== BIRINCIL: CarPlayerInput = SADECE SENIN araban =====
         // Uzak oyuncularin arabasinda bu bilesen YOK. Her odada seninkini kesin verir.
         bool gotMine = false;
-        if (g_carInputTypeObj && ((!g_carDrive) || (!g_carNitro) || (g_findTick % 8 == 0))) {
+        // v121: araba varken arac degisimi kontrolu ~6sn'de bir (nitro'su olmayan araclarda her tick tariyordu)
+        if (g_carInputTypeObj && ((!g_carDrive) || (g_findTick % 20 == 0))) {
             void* inp = few1n_findByType(g_carInputTypeObj);
             if (ptrOk(inp)) {
                 void* drive = *(void**)((uintptr_t)inp + OFFR_CPI_DRIVE);   // jhr -> CarDriveSystem (SENIN)
@@ -4302,24 +4381,48 @@ static void few1n_findCar(void) {
 
 // HER FRAME UYGULAMA - onbellekteki pointerlari kullanir, arama YAPMAZ (ucuz).
 static void few1n_applyCar(void) {
+    // v121 FPS: Hicbir ozellik acik degilse hicbir sey yapma (0 unityAlive, 0 @try)
+    bool gravOff = isAntiGrav || isFlyEnabled || isNoClip || isFlyPadShown;
+    if (!isInfiniteNitroEnabled && !isNoClip && !g_noClipApplied && !gravOff && !g_antiGravApplied &&
+        !isCarSizeEnabled && speedMult == 1.0f && speedMode <= 1 && g_origTop <= 0.0f && !isCarPanelEnabled) return;
     @try {
         if (isInfiniteNitroEnabled && unityAlive(g_carNitro)) {
             *(float*)((uintptr_t)g_carNitro + OFFR_NITRO_AMOUNT) = 1.0f;   // nitro dolu tut
         }
-        // NO-CLIP (hayalet) + ANTI-GRAV - sadece g_rb yeterli (carDrive gerekmez)
+        // NO-CLIP (hayalet) + ANTI-GRAV + CAR SIZE — sadece durum/arac degisince uygula (60Hz invoke yok!)
+        static void* s_lastNoClipRb = NULL;
+        static void* s_lastGravRb   = NULL;
+        static void* s_lastSizeRb   = NULL;
+        static float s_lastSizeVal  = -1.0f;
         if (unityAlive(g_rb)) {
-            if (isNoClip && g_mRbSetDetect) { bool f=false; void* a[1]={&f}; few1n_safeInvoke(g_mRbSetDetect, g_rb, a); g_noClipApplied=true; }
-            else if (g_noClipApplied && g_mRbSetDetect) { bool t=true; void* a[1]={&t}; few1n_safeInvoke(g_mRbSetDetect, g_rb, a); g_noClipApplied=false; }
-            // Ucus/no-clip'te de yercekimini kapat -> hover sabit kalir, karsiya PURUZSUZ gider
-            // (yoksa yercekimi vs velocity.y=0 cakismasi titremeye sebep olur)
-            bool gravOff = isAntiGrav || isFlyEnabled || isNoClip || isFlyPadShown;
-            if (gravOff && g_mRbUseGrav) { bool f=false; void* a[1]={&f}; few1n_safeInvoke(g_mRbUseGrav, g_rb, a); g_antiGravApplied=true; }
-            else if (g_antiGravApplied && g_mRbUseGrav) { bool t=true; void* a[1]={&t}; few1n_safeInvoke(g_mRbUseGrav, g_rb, a); g_antiGravApplied=false; }
-            // ARAC BOYUTU: g_rb'nin transformunu olcekle - CarDriveSystem GEREKMEZ (g_rb yeterli)
-            if (isCarSizeEnabled && g_mTransSetScale && g_mCompGetTransform) {
-                void* tr = few1n_safeInvoke(g_mCompGetTransform, g_rb, NULL);
-                if (unityAlive(tr)) { Vec3 sc = { carSizeVal, carSizeVal, carSizeVal }; void* a[1]={&sc}; few1n_safeInvoke(g_mTransSetScale, tr, a); }
+            if (isNoClip && g_mRbSetDetect) {
+                if (!g_noClipApplied || s_lastNoClipRb != g_rb) {
+                    bool f=false; void* a[1]={&f}; few1n_safeInvoke(g_mRbSetDetect, g_rb, a);
+                    g_noClipApplied = true; s_lastNoClipRb = g_rb;
+                }
+            } else if (g_noClipApplied && g_mRbSetDetect) {
+                bool t=true; void* a[1]={&t}; few1n_safeInvoke(g_mRbSetDetect, g_rb, a);
+                g_noClipApplied = false; s_lastNoClipRb = NULL;
             }
+            if (gravOff && g_mRbUseGrav) {
+                if (!g_antiGravApplied || s_lastGravRb != g_rb) {
+                    bool f=false; void* a[1]={&f}; few1n_safeInvoke(g_mRbUseGrav, g_rb, a);
+                    g_antiGravApplied = true; s_lastGravRb = g_rb;
+                }
+            } else if (g_antiGravApplied && g_mRbUseGrav) {
+                bool t=true; void* a[1]={&t}; few1n_safeInvoke(g_mRbUseGrav, g_rb, a);
+                g_antiGravApplied = false; s_lastGravRb = NULL;
+            }
+            if (isCarSizeEnabled && g_mTransSetScale && g_mCompGetTransform) {
+                if (s_lastSizeRb != g_rb || fabsf(s_lastSizeVal - carSizeVal) > 0.001f) {
+                    void* tr = few1n_safeInvoke(g_mCompGetTransform, g_rb, NULL);
+                    if (unityAlive(tr)) {
+                        Vec3 sc = { carSizeVal, carSizeVal, carSizeVal }; void* a[1]={&sc};
+                        few1n_safeInvoke(g_mTransSetScale, tr, a);
+                        s_lastSizeRb = g_rb; s_lastSizeVal = carSizeVal;
+                    }
+                }
+            } else { s_lastSizeRb = NULL; }
         }
         if (!unityAlive(g_carDrive)) return;   // araba oldu -> field yazma (crash korumasi)
         uintptr_t d = (uintptr_t)g_carDrive;
@@ -4335,7 +4438,7 @@ static void few1n_applyCar(void) {
             *(float*)(d + OFFR_CDS_TOPSPEED) = g_origTop; g_origTop = 0.0f;
         }
         float scale = targetScale();
-        if (unityAlive(g_rb) && scale > 1.05f) {
+        if (scale > 1.05f && unityAlive(g_rb)) {
             Vec3 v = {0,0,0};
             rbGetVelIl(g_rb, &v);
             float horiz = sqrtf(v.x*v.x + v.z*v.z);
@@ -7672,6 +7775,7 @@ static JSContext *g_liveCtx = nil;
 static NSMutableArray<NSDictionary*> *g_liveActions = nil;
 static NSMutableArray<NSMutableDictionary*> *g_liveMenuItems = nil;
 static NSMutableArray<JSValue*> *g_liveTickFns = nil;
+static BOOL g_liveTickActive = YES;   // v121 FPS: JS aktif isi yoksa setTickActive(false) ile 0 JSC gecisi
 static NSMutableArray<NSString*> *g_liveHiddenRows = nil;
 static NSMutableArray<NSString*> *g_liveHiddenSections = nil;
 static NSMutableDictionary<NSString*, NSString*> *g_liveRenamedRows = nil;
@@ -7968,6 +8072,9 @@ static void few1n_liveSetupContext(void) {
         if (!fn || fn.isUndefined || fn.isNull) return;
         [g_liveTickFns addObject:fn];
     };
+    api[@"setTickActive"] = ^(BOOL active) {
+        g_liveTickActive = active;
+    };
     api[@"rebuildMenu"] = ^{
         dispatch_async(dispatch_get_main_queue(), ^{
             if (g_liveRebuildHandler) g_liveRebuildHandler();
@@ -8019,17 +8126,26 @@ static void few1n_liveSetupContext(void) {
         NSMutableArray *res = [NSMutableArray array];
         if (!pn_getPlayerListOthers || !i_runtime_invoke) return res;
         void* others = NULL; @try { others = pn_getPlayerListOthers(); } @catch (...) {}
-        void* plyCls = few1n_classAnyImage("Photon.Realtime", "Player");
-        void* mNick = plyCls ? i_class_get_method_from_name(plyCls, "get_NickName", 0) : NULL;
-        void* mAct  = plyCls ? i_class_get_method_from_name(plyCls, "get_ActorNumber", 0) : NULL;
+        static void* s_mNick = NULL;
+        static void* s_mAct  = NULL;
+        static void* s_mUid  = NULL;
+        if (!s_mNick) {
+            void* plyCls = few1n_classAnyImage("Photon.Realtime", "Player");
+            if (plyCls) {
+                s_mNick = i_class_get_method_from_name(plyCls, "get_NickName", 0);
+                s_mAct  = i_class_get_method_from_name(plyCls, "get_ActorNumber", 0);
+                s_mUid  = i_class_get_method_from_name(plyCls, "get_UserId", 0);
+            }
+        }
         int cnt = ptrOk(others) ? few1n_rdI32(others, 0x18, 0) : 0;
         for (int i = 0; i < cnt && i < 32; i++) {
             void* p = few1n_rdPtr(others, 0x20 + (uintptr_t)i * sizeof(void*));
             if (!ptrOk(p)) continue;
-            NSString *nm = @"Oyuncu"; int act = -1;
-            if (mNick) { bool c=false; void* s = few1n_guardedInvoke(mNick, p, NULL, &c); if (!c && few1n_isStringObj(s)) nm = readStr(s); }
-            if (mAct)  { bool c=false; void* b = few1n_guardedInvoke(mAct,  p, NULL, &c); if (!c && ptrOk(b)) act = few1n_rdI32(b, 0x10, -1); }
-            if (act > 0) [res addObject:@{ @"actor": @(act), @"name": nm }];
+            NSString *nm = @"Oyuncu"; NSString *uid = @""; int act = -1;
+            if (s_mNick) { bool c=false; void* s = few1n_guardedInvoke(s_mNick, p, NULL, &c); if (!c && few1n_isStringObj(s)) nm = readStr(s); }
+            if (s_mAct)  { bool c=false; void* b = few1n_guardedInvoke(s_mAct,  p, NULL, &c); if (!c && ptrOk(b)) act = few1n_rdI32(b, 0x10, -1); }
+            if (s_mUid)  { bool c=false; void* s = few1n_guardedInvoke(s_mUid,  p, NULL, &c); if (!c && few1n_isStringObj(s)) uid = readStr(s); }
+            if (act > 0) [res addObject:@{ @"actor": @(act), @"name": nm, @"uid": uid, @"handle": few1n_ptrToHandle(p) }];
         }
         return res;
     };
@@ -8054,9 +8170,13 @@ static void few1n_liveSetupContext(void) {
         }
         return out;
     };
+    api[@"isAlive"] = ^BOOL(NSString *objHandle) {
+        void* obj = few1n_handleToPtr(objHandle);
+        return unityAlive(obj) ? YES : NO;
+    };
     api[@"isMine"] = ^BOOL(NSString *objHandle) {
         void* obj = few1n_handleToPtr(objHandle);
-        return ptrOk(obj) ? (few1n_pvIsMineFor(obj) ? YES : NO) : NO;
+        return unityAlive(obj) ? (few1n_pvIsMineFor(obj) ? YES : NO) : NO;
     };
     api[@"getOwnerActor"] = ^int(NSString *objHandle) {
         void* obj = few1n_handleToPtr(objHandle);
@@ -8199,6 +8319,7 @@ static void few1n_liveSetupContext(void) {
 
 static BOOL few1n_liveEvalScript(NSString *jsCode) {
     if (!jsCode.length) return NO;
+    g_liveTickActive = YES;
     few1n_liveSetupContext();
     [g_liveCtx evaluateScript:jsCode];
     if (g_liveLastErr.length > 0) return NO;
@@ -8212,15 +8333,17 @@ static BOOL few1n_liveEvalScript(NSString *jsCode) {
 }
 
 static void few1n_liveTick(void) {
-    if (!g_liveTickFns || g_liveTickFns.count == 0 || !g_liveCtx) return;
-    NSArray<JSValue*> *fns = [g_liveTickFns copy];
-    for (JSValue *fn in fns) {
-        if (!fn || fn.isUndefined || fn.isNull) continue;
-        g_liveLastErr = @"";
-        [fn callWithArguments:@[]];
-        if (g_liveLastErr.length > 0) {
-            FLog([NSString stringWithFormat:@"⚠️ Live onTick hata verdi, durduruluyor: %@", g_liveLastErr]);
-            [g_liveTickFns removeObject:fn];
+    if (!g_il2cppReady || !g_liveTickActive || !g_liveTickFns || g_liveTickFns.count == 0 || !g_liveCtx) return;
+    @autoreleasepool {
+        NSArray<JSValue*> *fns = [g_liveTickFns copy];
+        for (JSValue *fn in fns) {
+            if (!fn || fn.isUndefined || fn.isNull) continue;
+            g_liveLastErr = @"";
+            [fn callWithArguments:@[]];
+            if (g_liveLastErr.length > 0) {
+                FLog([NSString stringWithFormat:@"⚠️ Live onTick hata verdi, durduruluyor: %@", g_liveLastErr]);
+                [g_liveTickFns removeObject:fn];
+            }
         }
     }
 }
@@ -8240,7 +8363,7 @@ static void few1n_liveFetchFromUrl(void(^completion)(BOOL ok, NSString *msg)) {
     }
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:12.0];
     [req setValue:@"no-cache, no-store, must-revalidate" forHTTPHeaderField:@"Cache-Control"];
-    [req setValue:@"FEW1NMod/119" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"FEW1NMod/121" forHTTPHeaderField:@"User-Agent"];
     if (isGhApi) {
         [req setValue:@"application/vnd.github.v3.raw" forHTTPHeaderField:@"Accept"];
     }
@@ -8255,6 +8378,13 @@ static void few1n_liveFetchFromUrl(void(^completion)(BOOL ok, NSString *msg)) {
         }
         NSString *code = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
         dispatch_async(dispatch_get_main_queue(), ^{
+            // v121 FPS: indirilen script zaten yuklu cache ile ayniysa ikinci kez JSContext + menu rebuild YAPMA
+            NSString *prev = loadStr(@"live_js_cache", @"");
+            if (g_liveCtx && prev.length > 0 && [prev isEqualToString:code]) {
+                NSString *m = [NSString stringWithFormat:@"Canlı Script v%@ zaten güncel!\n%@", g_liveMetaVer, g_liveMetaNote];
+                if (completion) completion(YES, m);
+                return;
+            }
             BOOL ok = few1n_liveEvalScript(code);
             if (ok) {
                 NSString *m = [NSString stringWithFormat:@"Canlı Script v%@ yüklendi!\n%@\n\nMenü öğesi: %lu | Aksiyon: %lu\n(Ana menüde '🚀 CANLI MODLAR (OTA)' bölümünde hazır!)",
@@ -8313,6 +8443,7 @@ static void few1n_triggerHorn(void) {
     if (!g_mFindObjectsPlural || !i_runtime_invoke || !i_class_get_method_from_name) return;
     static void* mCrk = NULL;
     static void* imType = NULL;
+    static void* s_imCache = NULL;   // v121 FPS: her korna vurusunda FindObjectsOfType taramasi yok!
     if (!mCrk || !imType) {
         void* cls = few1n_classAnyImage("", "RCCP_InputManager");
         if (cls) {
@@ -8322,13 +8453,17 @@ static void few1n_triggerHorn(void) {
     }
     if (!mCrk || !imType) return;
     @try {
-        void* a[1] = { imType };
-        void* arr = few1n_safeInvoke(g_mFindObjectsPlural, NULL, a);
-        if (!ptrOk(arr)) return;
-        int n = few1n_rdI32(arr, 0x18, 0);
-        if (n <= 0 || n > 8) return;
-        void* im = few1n_rdPtr(arr, 0x20);
-        if (unityAlive(im)) few1n_safeInvoke(mCrk, im, NULL);
+        if (!unityAlive(s_imCache)) {
+            s_imCache = NULL;
+            void* a[1] = { imType };
+            void* arr = few1n_safeInvoke(g_mFindObjectsPlural, NULL, a);
+            if (!ptrOk(arr)) return;
+            int n = few1n_rdI32(arr, 0x18, 0);
+            if (n <= 0 || n > 8) return;
+            void* im = few1n_rdPtr(arr, 0x20);
+            if (unityAlive(im)) s_imCache = im;
+        }
+        if (unityAlive(s_imCache)) few1n_safeInvoke(mCrk, s_imCache, NULL);
     } @catch (...) {}
 }
 
@@ -10385,27 +10520,21 @@ static UIViewController* few1n_topVC(void) {
     self.fab.frame = CGRectMake(16, 100, 56, 56);
     self.fab.layer.cornerRadius = 28;
     self.fab.clipsToBounds = NO;
-    UIView *pulse = [[UIView alloc] initWithFrame:self.fab.bounds];
-    pulse.layer.cornerRadius = 28; pulse.backgroundColor = C_CYAN;
-    pulse.alpha = 0.4; pulse.userInteractionEnabled = NO;
-    [self.fab addSubview:pulse];
-    [UIView animateWithDuration:1.8 delay:0 options:UIViewAnimationOptionRepeat|UIViewAnimationOptionCurveEaseOut animations:^{
-        pulse.transform = CGAffineTransformMakeScale(1.6,1.6); pulse.alpha = 0.0;
-    } completion:nil];
+    // v121 FPS/ISINMA: sonsuz 'pulse' animasyonu KALDIRILDI. Menu KAPALIYKEN bile her VSync'te
+    // (60-120Hz) offscreen golge + blur render ettirip Metal direct-scanout'u bozuyordu.
     CAGradientLayer *fg = [CAGradientLayer layer];
     fg.frame = self.fab.bounds; fg.cornerRadius = 28;
     fg.colors = @[(id)C_CYAN.CGColor, (id)C_ACCENT.CGColor];
     fg.startPoint = CGPointMake(0,0); fg.endPoint = CGPointMake(1,1);
     [self.fab.layer insertSublayer:fg atIndex:0];
     self.fab.layer.shadowColor = C_CYAN.CGColor;
-    self.fab.layer.shadowRadius = 15; self.fab.layer.shadowOpacity = 0.8;
+    self.fab.layer.shadowRadius = 6; self.fab.layer.shadowOpacity = 0.7;
     self.fab.layer.shadowOffset = CGSizeMake(0,0);
+    self.fab.layer.shadowPath = [UIBezierPath bezierPathWithOvalInRect:self.fab.bounds].CGPath; // offscreen pass YOK
     UILabel *fl = [[UILabel alloc] initWithFrame:self.fab.bounds];
     fl.text = @"F1"; fl.textColor = [UIColor whiteColor];
     fl.textAlignment = NSTextAlignmentCenter;
     fl.font = [UIFont systemFontOfSize:21 weight:UIFontWeightBlack];
-    fl.layer.shadowColor = [UIColor blackColor].CGColor;
-    fl.layer.shadowRadius = 2; fl.layer.shadowOpacity = 0.25; fl.layer.shadowOffset = CGSizeMake(0,1);
     [self.fab addSubview:fl];
     [self.fab addTarget:self action:@selector(toggle) forControlEvents:UIControlEventTouchUpInside];
     [self.fab addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
@@ -10420,16 +10549,12 @@ static UIViewController* few1n_topVC(void) {
     self.panel.layer.cornerRadius = 28;
     self.panel.layer.borderWidth = 1.5;
     self.panel.layer.borderColor = [UIColor colorWithRed:0.0 green:0.90 blue:1.0 alpha:0.30].CGColor;
-    self.panel.layer.shadowColor = C_CYAN.CGColor;
-    self.panel.layer.shadowRadius = 30; self.panel.layer.shadowOpacity = 0.55;
-    self.panel.layer.shadowOffset = CGSizeMake(0,0);
+    // v121 FPS: clipsToBounds=YES golgeyi zaten kesiyordu (gorunmez) -> olu golge kaldirildi
     self.panel.clipsToBounds = YES;
     self.panel.hidden = YES; self.panel.alpha = 0;
     self.panel.transform = CGAffineTransformMakeScale(0.85, 0.85);
-    UIVisualEffectView *blurV = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
-    blurV.frame = self.panel.bounds;
-    blurV.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.panel insertSubview:blurV atIndex:0];
+    // v121 FPS/ISINMA: UIVisualEffectView blur KALDIRILDI — %97 opak arka planin arkasinda
+    // gorunmuyordu ama menu acikken her karede Unity'nin 3D framebuffer'ini bulaniklastiriyordu.
     [self.panel addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
 
     // HEADER - canli mavi baslik bandi (beyaz metin uzerinde parlar)
@@ -10913,7 +11038,14 @@ static UIViewController* few1n_topVC(void) {
     // iGameGod gibi: timeScale'i HER FRAME zorla (oyun resetlese bile tutar)
     if (self.dl) { [self.dl invalidate]; self.dl = nil; }
     self.dl = [CADisplayLink displayLinkWithTarget:self selector:@selector(frameTick)];
+    [self few1n_setFrameRate:15];   // v121 FPS: araba bulunana kadar dusuk hiz (tick() 60'a cikarir)
     [self.dl addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    // v121 ISINMA: arka plana gecince/geri gelince frameTick'i duraklat/devam ettir
+    static dispatch_once_t s_dlObs;
+    dispatch_once(&s_dlObs, ^{
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) { self.dl.paused = YES; }];
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) { self.dl.paused = NO; }];
+    });
     if (isSpamEnabled && !spamTimer)
         spamTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 target:self selector:@selector(fireSpam) userInfo:nil repeats:YES];
     if (isAsciiAnimEnabled && !asciiTimer)
@@ -10931,6 +11063,7 @@ static UIViewController* few1n_topVC(void) {
     bar.backgroundColor = C_CYAN; bar.layer.cornerRadius = 2;
     bar.layer.shadowColor = C_CYAN.CGColor; bar.layer.shadowRadius = 4;
     bar.layer.shadowOpacity = 0.8; bar.layer.shadowOffset = CGSizeMake(0,0);
+    bar.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:bar.bounds cornerRadius:2].CGPath; // v121 FPS
     [hc addSubview:bar];
     UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(24,0,pw-70,20)];
     l.text = [text uppercaseString]; l.textColor = C_TEXT;
@@ -11091,6 +11224,7 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
     card.layer.shadowColor = C_CYAN.CGColor;
     card.layer.shadowRadius = 6; card.layer.shadowOpacity = 0.12;
     card.layer.shadowOffset = CGSizeMake(0,2);
+    card.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:card.bounds cornerRadius:14].CGPath; // v121 FPS
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(16,8,pw-100,22)];
     t.text = tl; t.textColor = C_TEXT;
     t.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
@@ -11125,6 +11259,7 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
     row.layer.shadowColor = C_CYAN.CGColor;
     row.layer.shadowRadius = 5; row.layer.shadowOpacity = 0.10;
     row.layer.shadowOffset = CGSizeMake(0,2);
+    row.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:row.bounds cornerRadius:12].CGPath; // v121 FPS
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     b.frame = CGRectMake(0,0,pw-24,44);
     [b setTitle:text forState:UIControlStateNormal];
@@ -11157,14 +11292,22 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
     if (!pill) return;
     UIView *dot = [pill viewWithTag:101];
     if (!dot) return;
-    [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.6 initialSpringVelocity:0.5 options:0 animations:^{
+    // v121 FPS: durum DEGISMEDIYSE hicbir sey yapma (refreshUI her cagrida 55 spring
+    // animasyonu baslatiyordu). pill.tag = son uygulanan durum (88802=kapali, 88803=acik).
+    NSInteger st = on ? 88803 : 88802;
+    if (pill.tag == st) return;
+    pill.tag = st;
+    void (^apply)(void) = ^{
         pill.backgroundColor = on ? C_ON : C_OFF;
         dot.frame = on ? CGRectMake(22,2,20,20) : CGRectMake(2,2,20,20);
         pill.layer.shadowColor = C_ON.CGColor;
         pill.layer.shadowOffset = CGSizeMake(0,0);
         pill.layer.shadowRadius = on ? 8 : 0;
         pill.layer.shadowOpacity = on ? 0.7 : 0.0;
-    } completion:nil];
+        pill.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:pill.bounds cornerRadius:pill.layer.cornerRadius].CGPath;
+    };
+    if (!self.panel || self.panel.hidden) { apply(); return; }
+    [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.6 initialSpringVelocity:0.5 options:0 animations:apply completion:nil];
 }
 
 - (NSString*)shortNum:(long)n {
@@ -11313,12 +11456,25 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
     [self.plateBtn setTitleColor:isCustomPlateEnabled ? C_ON : C_GOLD forState:UIControlStateNormal];
 }
 
+// v121 FPS/ISINMA: frameTick hizini ayarla (ProMotion'da 120Hz'e cikmasin). Sadece degisince uygular.
+- (void)few1n_setFrameRate:(NSInteger)fps {
+    if (!self.dl) return;
+    if (@available(iOS 15.0, *)) {
+        if ((NSInteger)self.dl.preferredFrameRateRange.preferred == fps) return;
+        self.dl.preferredFrameRateRange = CAFrameRateRangeMake((float)MIN(fps, 10), (float)fps, (float)fps);
+    } else {
+        if (self.dl.preferredFramesPerSecond == fps) return;
+        self.dl.preferredFramesPerSecond = fps;
+    }
+}
+
 - (void)frameTick {
     enforceScale();          // her ekran frame'inde timeScale'i zorla
     // v117.22 FPS FIX: few1n_tickVoteKickFullYes() ve few1n_enableChatRichText() frameTick'ten alindi (tick()'te 0.3sn/1.5sn aralikla calisir)
     // ===== OTOMATIK KARSILAMA: odaya YENI girince (false->true kenari) mesaj at =====
     // Optimizasyon: sadece ozellik ACIKKEN poll et (kapaliyken her frame cagri yok)
-    if (isAutoGreetEnabled && pn_getInRoom) {
+    static int s_greetSkip = 0;   // v121: pn_getInRoom (GC kutulama) her kare yerine 4 karede bir
+    if (isAutoGreetEnabled && pn_getInRoom && ((++s_greetSkip & 3) == 0)) {
         bool inRoom = false;
         @try { inRoom = pn_getInRoom(); } @catch (...) {}
         if (inRoom && !g_wasInRoom && chatGetInst && chatSend) {
@@ -12263,45 +12419,39 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
 }
 
 - (void)tick {
+    // v121 FPS: oda durumu tick basina TEK KEZ okunur; oda-ici isler lobide, lobi isleri
+    // odada/yaristayken CALISMAZ (eskiden her 0.3sn'de bosuna tam sahne taramalari yapiliyordu).
+    bool inRoom = false;
+    if (g_il2cppReady && pn_getInRoom) { @try { inRoom = pn_getInRoom(); } @catch (...) {} }
+    static int s_slow = 0; s_slow++;
     enforceScale();
     few1n_findCar();   // sadece arama (throttle'li); uygulama frameTick'te
+    [self few1n_setFrameRate:(unityAlive(g_rb) ? 60 : 15)];   // v121: araba yokken 15Hz, varken max 60Hz (120Hz degil)
     few1n_forcePlate(); // ozel plaka acikken il2cpp ile zorla (hook olu)
-    few1n_tickVoteKickFullYes(); // 1.4.4 Oylama aktifse evet sayisini otomatik full yap + 0sn kilit sifirla
+    if (inRoom) few1n_tickVoteKickFullYes(); // 1.4.4 Oylama aktifse evet sayisini otomatik full yap + 0sn kilit sifirla
     few1n_forceNos();    // v114.28: NOS super guc acikken her frame max nitro
-    few1n_enforceBans(); // v114.37: banli oyuncular geri gelirse otomatik tekrar at
-    few1n_pollIncomingChat();   // v114.38: hooksuz gelen-chat AI oto-cevap (sadece sideload/g_hooksDead)
-    few1n_pollPasswordPrefill();// v114.38: hooksuz sifre otomatik doldurma (sadece sideload/g_hooksDead)
+    if (inRoom) few1n_enforceBans(); // v114.37: banli oyuncular geri gelirse otomatik tekrar at
+    if (inRoom) few1n_pollIncomingChat();   // v114.38: hooksuz gelen-chat AI oto-cevap (sadece sideload/g_hooksDead)
+    if (!inRoom && (s_slow % 4) == 0) few1n_pollPasswordPrefill();// v114.38: hooksuz sifre otomatik doldurma (lobi, 1.2sn)
     few1n_antiKickTick();       // v114.46: Anti-Kick — kicklenirsen otomatik geri gir + master ol
     few1n_lockLaunchTick();     // v114.68: Surekli Firlat kilidi (hedefi ~0.5sn'de bir havaya at)
     few1n_freezeTick();         // v114.92: Dondur/Kilitle (hedefi yerinde tut)
     few1n_followTick();         // v114.93: Oto-Takip (hedefi senin yanina cek)
     few1n_massFreezeTick();     // v114.94: Herkesi Dondur (tum odayi kilitle)
     few1n_yoyoTick();           // v114.94: Firlatip-Getir (yo-yo)
-    few1n_forceRoomRichText();  // v114.47: hooksuz renkli oda ismi (richText zorla, sideload)
+    if (!inRoom && (s_slow % 4) == 0) few1n_forceRoomRichText();  // v114.47: hooksuz renkli oda ismi (lobi, 1.2sn)
     few1n_tickV11715Slow();     // v117.15: CrabWalk, FreeTuning, MapsUnlock, BodyTilt, WheelFX, Spoiler, Highway
     few1n_liveTick();           // v119.0: Live OTA JS onTick callbacks
-    { static int richSlow = 0; if ((++richSlow % 5) == 0 && g_il2cppReady) few1n_enableChatRichText(); }
-    // v92: BALATA SICAK TUT + HASAR YOK frame update GERI ALINDI — dokunmatik/input bug sebep olabilir
-    // Toggle'lar UI'da duruyor ama etkisiz (placeholder). Bug root cause'u bulunca gercek fix gelecek.
+    if (inRoom && (s_slow % 5) == 0) few1n_enableChatRichText();
     // arac rengi acikken materyalleri BIR KEZ al (tekrar fetch instance sizdirir/coker)
     if (isCarColorEnabled && unityAlive(g_rb) && g_carMatCount == 0) few1n_refreshCarMats();
-    // OTOMATIK SÜREKLİ ARAMA: araba tipi veya araba yoksa periyodik yeniden tara
-    static int retryTick = 0;
-    if (!g_carDriveTypeObj || !unityAlive(g_rb)) {
+    // v121 FPS: il2cpp sadece HIC hazir olmadiysa (boot) en fazla 10 kez denenir; lobi/garajda suresiz tarama YOK.
+    static int retryTick = 0, retryCount = 0;
+    if (!g_il2cppReady && retryCount < 10) {
         if (++retryTick >= 5) {
-            retryTick = 0;
+            retryTick = 0; retryCount++;
             few1n_initIl2cpp();
-            few1n_findCar();
         }
-    }
-    // ~6 sn'de bir tek satir teshis (log spam azaltildi)
-    static int tc = 0;
-    if (++tc >= 20) {
-        tc = 0;
-        float ts = g_il2cppReady ? getTimeScaleVal() : -1.0f;
-        FLog([NSString stringWithFormat:@"[DIAG] ARAMA=%ld carDrive=%@ rb=%@ TS=%.2f tip=%@ il2cpp=%@",
-              fFind, g_carDrive ? @"VAR" : @"YOK", g_rb ? @"VAR" : @"YOK", ts,
-              g_carDriveTypeObj ? @"VAR" : @"YOK", g_il2cppReady ? @"OK" : @"YOK"]);
     }
 }
 
@@ -12553,6 +12703,7 @@ static void few1n_applyViewTitle(UIView *v, NSString *title) {
     pad.layer.shadowColor = [UIColor colorWithRed:0.0 green:0.6 blue:1.0 alpha:0.6].CGColor;
     pad.layer.shadowRadius = 12;
     pad.layer.shadowOpacity = 0.8;
+    pad.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:pad.bounds cornerRadius:20].CGPath; // v121 FPS
     pad.layer.zPosition = 99999;
     self.flyPad = pad;
 
@@ -19135,7 +19286,7 @@ static void few1n_joinTargetRoom(NSString *nm) {
     // araba onbellegini temizle
     g_carDrive = NULL; g_carNitro = NULL; g_rb = NULL; g_origTop = 0.0f; g_classScanned = 0;
     // il2cpp cozumunu tekrar calistir - araba assembly'si sonradan yuklendiyse simdi bulunur
-    few1n_initIl2cpp();
+    few1n_initIl2cppForce();   // v121: one-shot init'i zorla yeniden calistir + sinif onbellegini temizle
     few1n_findCar();
     NSString *sonuc = [NSString stringWithFormat:@"Yeniden baslatildi: carTip=%@ araba=%@ rb=%@",
                        g_carDriveTypeObj?@"VAR":@"YOK", g_carDrive?@"VAR":@"YOK", g_rb?@"VAR":@"YOK"];
