@@ -1,10 +1,16 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.1 — HERKESTE CANLI ODA TRAFİĞİ + RESET RPC + DLSS 4 (STP)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.2 — SÜPER ANTİ-KICK KALKANI + CANLI ODA TRAFİĞİ + DLSS 4
 // ============================================================================
 
-FEW1N.setMeta("6.1", "🚦 Herkeste Canlı Oda Trafiği + 🚪 Start Reset RPC + 🚀 DLSS 4 (STP) + 🚔 Animasyonlu Plaka");
+FEW1N.setMeta("6.2", "🛡️ Süper Anti-Kick Kalkanı + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4 (STP) + 🚔 Animasyonlu Plaka");
 FEW1N.clearActions();
 
+var g_antiKickOtaOn = true;
+var g_akLastRoom    = "";
+var g_akWasInRoom   = false;
+var g_akRejoinLeft  = 0;
+var g_akTick        = 0;
+var g_akBlockedCnt  = 0;
 var g_rainbowPaintOn = false;
 var g_rainbowPlateOn = false;
 var g_policePaintOn  = false;
@@ -58,7 +64,7 @@ var _origRename   = FEW1N.renameMenuRow;
 var _masterTickReg = false;
 
 function hasAnyActiveLiveJob() {
-    if (g_rainbowPaintOn || g_rainbowPlateOn || g_policePaintOn || g_animPlateOn ||
+    if (g_antiKickOtaOn || g_rainbowPaintOn || g_rainbowPlateOn || g_policePaintOn || g_animPlateOn ||
         g_keepRoomTopOn || g_turboRoomOn || g_sniperOn) return true;
     if (g_autoBanVkOn) {
         var b = (typeof loadPermBans === "function") ? loadPermBans() : [];
@@ -1792,6 +1798,128 @@ addBtnIn("ODA", "rpc_start_close", "🎬 Oda Geçiş Ekranı Tetikle (StartClose
     firePhotonHandlerRpcAll("StartCloseRPC", "StartCloseRPC Yollandı");
 });
 
-// v6.1: Başlangıçta aktif JS işi yoksa native liveTick'i duraklat (0 boşta CPU/JSC geçişi)
+// ============================================================================
+// 🛡️ v6.2: SÜPER ANTİ-KICK & ANTİ-VOTEKICK KALKANI (2 KATMANLI OTA KORUMA)
+// ============================================================================
+// Katman 1: Sana karşı açılan VoteKick'i <200ms'de yakalayıp tüm odada 0 EVET / 99 HAYIR
+//           olarak iptal eder + lokal hedefi (-999) sıfırlayarak kendini atmanı engeller.
+// Katman 2: Oda sahibi CloseConnection/KickPlayerRPC atarsa 1.5sn içinde aynı odaya geri girer.
+function tickAntiKickGuardian() {
+    if (!g_antiKickOtaOn) return;
+    g_akTick++;
+
+    // KATMAN 1: Her 2 tick'te bir (~200ms) VoteKick kontrolü (0 FPS düşüşü)
+    if (g_akTick % 2 === 0 && FEW1N.myActor) {
+        try {
+            var myAct = FEW1N.myActor();
+            if (myAct > 0) {
+                var vk = null;
+                try { vk = FEW1N.invoke("", "", "VoteKick", "kyb", []); } catch (e) {}
+                if (!vk && FEW1N.findObjects) {
+                    var vks = FEW1N.findObjects("", "VoteKick");
+                    if (vks && vks.length > 0) vk = vks[0];
+                }
+                if (vk && FEW1N.isAlive && FEW1N.isAlive(vk)) {
+                    var isAct = (FEW1N.readInt(vk, 0x38) & 0xFF) !== 0;
+                    var srvAct = (FEW1N.readInt(vk, 0x70) & 0xFF) !== 0;
+                    var tgt = FEW1N.readInt(vk, 0x3C);
+                    var srvTgt = FEW1N.readInt(vk, 0x78);
+
+                    if ((isAct || srvAct) && (tgt === myAct || srvTgt === myAct)) {
+                        var voteId = FEW1N.readInt(vk, 0x54);
+                        if (voteId <= 0) voteId = FEW1N.readInt(vk, 0x74);
+                        if (voteId <= 0) voteId = 1;
+
+                        // 1) Tüm odada 0 EVET / 99 HAYIR + HAYIR oyu yayınla
+                        if (FEW1N.sendRPC) {
+                            FEW1N.sendRPC(vk, "VoteKickStateRPC", 0, [
+                                { t: "i", v: voteId },
+                                { t: "i", v: myAct },
+                                { t: "i", v: 0 },
+                                { t: "i", v: 0 },
+                                { t: "i", v: 99 },
+                                { t: "i", v: 99 }
+                            ]);
+                            FEW1N.sendRPC(vk, "VoteKickCastRPC", 0, [
+                                { t: "i", v: voteId },
+                                { t: "b", v: false }
+                            ]);
+                        }
+                        // 2) Lokal hedefi (-999) ve aktiflik bayrağını sıfırla -> cihazın ASLA kendini atmaz!
+                        FEW1N.writeInt(vk, 0x40, 0);     // yes = 0
+                        FEW1N.writeInt(vk, 0x44, 99);    // no = 99
+                        FEW1N.writeInt(vk, 0x3C, -999);  // target != myActor
+                        FEW1N.writeInt(vk, 0x78, -999);  // srvTarget != myActor
+                        if (FEW1N.writeBool) {
+                            FEW1N.writeBool(vk, 0x38, false);
+                            FEW1N.writeBool(vk, 0x70, false);
+                        }
+                        // 3) Oyun içi HAYIR oyu + Failed sonlandırma + Master talep et
+                        try { FEW1N.invoke(vk, "", "VoteKick", "mkx", [false]); } catch (e) {}
+                        try { if (FEW1N.claimMaster) FEW1N.claimMaster(); } catch (e) {}
+                        try { FEW1N.invoke(vk, "", "VoteKick", "mla", []); } catch (e) {}
+
+                        g_akBlockedCnt++;
+                        FEW1N.log("🛡️ [SÜPER ANTİ-KICK] Sana açılan VoteKick iptal edildi (#" + g_akBlockedCnt + ")!");
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    // KATMAN 2: Her 15 tick'te bir (~1.5sn) Oda Takibi & Host Kick Oto-Geri Giriş
+    if (g_akTick % 15 === 0) {
+        try {
+            var inRm = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", []);
+            if (inRm) {
+                var rm = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CurrentRoom", []);
+                if (rm) {
+                    var nm = FEW1N.invoke(rm, "Photon.Realtime", "Room", "get_Name", []);
+                    if (nm && String(nm).length > 0) {
+                        g_akLastRoom = String(nm);
+                    }
+                }
+                g_akWasInRoom = true;
+                g_akRejoinLeft = 0;
+            } else {
+                if (g_akWasInRoom && g_akLastRoom.length > 0) {
+                    g_akWasInRoom = false;
+                    g_akRejoinLeft = 4; // 4 deneme (~6 sn)
+                    FEW1N.log("🛡️ [SÜPER ANTİ-KICK] Odadan düşüldü, '" + g_akLastRoom + "' odasına geri giriliyor...");
+                }
+                if (g_akRejoinLeft > 0 && g_akLastRoom.length > 0) {
+                    g_akRejoinLeft--;
+                    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
+                    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [g_akLastRoom]); } catch (e) {}
+                }
+            }
+        } catch (e) {}
+    }
+}
+
+if (FEW1N.onTick) {
+    FEW1N.onTick(tickAntiKickGuardian);
+}
+
+if (_origAddTog || _origAddTogIn) {
+    var _akCur = addTogIn("🛡️", "super_antikick_ota", "🛡️ Süper Anti-Kick & VoteKick Kalkanı (OTA)", "Sana oylama açılınca 0.2sn'de iptal eder + host atarsa odaya oto geri girer", true, function (isOn) {
+        g_antiKickOtaOn = !!isOn;
+        if (!g_antiKickOtaOn) g_akRejoinLeft = 0;
+        syncLiveTickActive();
+    });
+    if (_akCur !== undefined) g_antiKickOtaOn = !!_akCur;
+}
+
+addBtnIn("🛡️", "rejoin_last_room_ota", "🔄 Son Odaya Hemen Geri Gir (Tek Tık)", "cyan", function () {
+    if (!g_akLastRoom || g_akLastRoom.length === 0) {
+        FEW1N.alert("⚠️ Oda Kaydı Yok", "Henüz bir odaya girmedin.");
+        return;
+    }
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
+    FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [g_akLastRoom]);
+    FEW1N.alert("🔄 Geri Giriliyor", "'" + g_akLastRoom + "' odasına tekrar bağlanılıyor...");
+});
+
+// v6.2: Aktif JS işleri varsa native liveTick'i açık tut
 syncLiveTickActive();
 
