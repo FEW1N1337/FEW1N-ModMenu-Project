@@ -189,6 +189,16 @@ static int   g_apAltDir = 1;
 static bool  isAutoTrafficSyncClear = false;
 static void* g_mPhysicsRaycast3 = NULL;
 static bool  g_physicsRaycastResolved = false;
+// v126.0: Formasyon & Drag Yarisi + Orbit/Konvoy Kilidi
+static int    g_orbitFollowMode = 0;       // 0=Kapali, 1=Orbit, 2=Arkadan Konvoy, 3=Yan Yana
+static int    g_orbitTargetActor = 0;
+static float  g_orbitAngle = 0.0f;
+static float  g_orbitRadius = 8.5f;
+static bool   g_dragRaceActive = false;
+static Vec3   g_dragStartPos = {0,0,0};
+static Vec3   g_dragStartFwd = {0,0,1};
+static float  g_dragTargetDist = 400.0f;
+static double g_dragGoTime = 0.0;
 static void* g_rb = NULL;               // arabanin Rigidbody'si (h_driveMove'da yakalanir)
 static bool isAsciiAnimEnabled = false; // ASCII animasyon spam
 static int  asciiAnimIndex = 0;         // hangi animasyon
@@ -6635,6 +6645,288 @@ static bool few1n_syncSpawnBatchTraffic(int mode) {
     return false;
 }
 
+// ============================================================================
+// v126.0: FORMASYON & DRAG YARISI + ORBIT/KONVOY KILIDI + HEDEF TRAFIK ESKORTU
+// ============================================================================
+static BOOL few1n_sendRoomChat(NSString *message);
+
+// #1 Formasyon Dizici: formType 0=Drag Start (yan yana), 1=Konvoy (tek sira), 2=Cember (bulusma)
+static int few1n_arrangeFormation(int formType) {
+    if (!unityAlive(g_rb)) return 0;
+    void* others = w_pn_getPlayerListOthers();
+    if (!ptrOk(others)) return 0;
+    int n = few1n_rdI32(others, 0x18, 0);
+    if (n <= 0) return 0;
+    if (n > 32) n = 32;
+
+    Vec3 myPos = {0,0,0}, fwd = {0,0,1};
+    rbGetPosIl(g_rb, &myPos);
+    if (few1n_fwd(g_rb, &fwd)) { fwd.y = 0.0f; fwd = few1n_v3Norm(fwd); }
+    Vec3 right = few1n_v3Norm((Vec3){ fwd.z, 0.0f, -fwd.x });
+
+    int moved = 0;
+    @try {
+        for (int i = 0; i < n; i++) {
+            void* p = few1n_rdPtr(others, 0x20 + (size_t)i * 8);
+            if (!ptrOk(p)) continue;
+            int actor = w_ply_getActorNumber(p);
+            if (actor <= 0) continue;
+
+            Vec3 dest = myPos;
+            if (formType == 0) {
+                // Drag Start: sol/sag sirali yan yana (3.8m aralik)
+                int side = (i % 2 == 0) ? 1 : -1;
+                int rank = (i / 2) + 1;
+                float lat = side * rank * 3.8f;
+                dest.x = myPos.x + right.x * lat;
+                dest.y = myPos.y + 0.35f;
+                dest.z = myPos.z + right.z * lat;
+            } else if (formType == 1) {
+                // Tek Sira Konvoy: arkana 11m aralikla
+                float back = (float)(i + 1) * 11.0f;
+                dest.x = myPos.x - fwd.x * back;
+                dest.y = myPos.y + 0.35f;
+                dest.z = myPos.z - fwd.z * back;
+            } else {
+                // Bulusma Cemberi: etrafinda 14m yaricap
+                float ang = ((float)i / (float)n) * 6.2831853f;
+                float r = 14.0f;
+                dest.x = myPos.x + cosf(ang) * r;
+                dest.y = myPos.y + 0.35f;
+                dest.z = myPos.z + sinf(ang) * r;
+            }
+            if (few1n_teleportPlayerTo(p, actor, dest)) moved++;
+        }
+    } @catch (...) {}
+    FLog([NSString stringWithFormat:@"🏁 Formasyon(%d): %d oyuncu dizildi", formType, moved]);
+    return moved;
+}
+
+// #1 Canli Drag Yarisi Baslatici (3-2-1-GO + Otomatik Bitis & Kazanan Ilani)
+static void few1n_startDragRace(float distMeters) {
+    if (!unityAlive(g_rb)) return;
+    few1n_arrangeFormation(0);
+    rbGetPosIl(g_rb, &g_dragStartPos);
+    Vec3 fwd = {0,0,1};
+    if (few1n_fwd(g_rb, &fwd)) { fwd.y = 0.0f; fwd = few1n_v3Norm(fwd); }
+    g_dragStartFwd = fwd;
+    g_dragTargetDist = distMeters;
+    g_dragRaceActive = false;
+
+    NSString *dLabel = (distMeters >= 999.0f) ? @"1 KM" : [NSString stringWithFormat:@"%.0fm", distMeters];
+    few1n_sendRoomChat([NSString stringWithFormat:@"🏁 [FEW1N DRAG] %@ Yarış Başlıyor! Hazırlanın: 3...", dLabel]);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        few1n_sendRoomChat(@"🟡 2...");
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        few1n_sendRoomChat(@"🟠 1...");
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (unityAlive(g_rb)) rbGetPosIl(g_rb, &g_dragStartPos);
+        g_dragGoTime = CACurrentMediaTime();
+        g_dragRaceActive = true;
+        few1n_sendRoomChat([NSString stringWithFormat:@"🟢 BAŞLA! GO GO GO! (Hedef: %@)", dLabel]);
+    });
+}
+
+static void few1n_tickDragRace(void) {
+    if (!g_dragRaceActive || !unityAlive(g_rb)) return;
+    double elapsed = CACurrentMediaTime() - g_dragGoTime;
+    if (elapsed > 90.0) { // 90 sn zaman asimi
+        g_dragRaceActive = false;
+        few1n_sendRoomChat(@"⏱️ [FEW1N DRAG] Süre doldu, yarış sonlandırıldı.");
+        return;
+    }
+    @try {
+        int winnerActor = 0;
+        NSString *winnerName = nil;
+
+        // 1) Kendi mesafemizi kontrol et
+        Vec3 myPos = {0,0,0}; rbGetPosIl(g_rb, &myPos);
+        float myProg = (myPos.x - g_dragStartPos.x) * g_dragStartFwd.x
+                     + (myPos.z - g_dragStartPos.z) * g_dragStartFwd.z;
+        if (myProg >= g_dragTargetDist) {
+            winnerActor = -1; // Biz kazandik
+            winnerName = @"FEW1N (Sen)";
+        }
+
+        // 2) Diger oyunculari kontrol et
+        if (winnerActor == 0) {
+            void* others = w_pn_getPlayerListOthers();
+            if (ptrOk(others)) {
+                int n = few1n_rdI32(others, 0x18, 0);
+                if (n > 32) n = 32;
+                for (int i = 0; i < n; i++) {
+                    void* p = few1n_rdPtr(others, 0x20 + (size_t)i * 8);
+                    if (!ptrOk(p)) continue;
+                    int actor = w_ply_getActorNumber(p);
+                    if (actor <= 0) continue;
+                    Vec3 ppos = {0,0,0};
+                    if (!few1n_playerCarPos(actor, &ppos)) continue;
+                    float prog = (ppos.x - g_dragStartPos.x) * g_dragStartFwd.x
+                               + (ppos.z - g_dragStartPos.z) * g_dragStartFwd.z;
+                    if (prog >= g_dragTargetDist) {
+                        winnerActor = actor;
+                        winnerName = few1n_playerNameForActor(actor) ?: [NSString stringWithFormat:@"Oyuncu #%d", actor];
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (winnerActor != 0) {
+            g_dragRaceActive = false;
+            NSString *msg = [NSString stringWithFormat:@"🏆 [FEW1N DRAG] KAZANAN: %@! (%.0fm — %.2f sn)",
+                             winnerName ?: @"?", g_dragTargetDist, elapsed];
+            few1n_sendRoomChat(msg);
+            if (winnerActor > 0) few1n_forceWinTarget(winnerActor);
+            FLog(msg);
+        }
+    } @catch (...) {}
+}
+
+// #2 Oyuncu Etrafinda Orbit & Konvoy Kilidi (Auto-Follow / Orbit)
+static void few1n_tickOrbitFollow(void) {
+    if (g_orbitFollowMode <= 0 || g_orbitTargetActor <= 0 || !unityAlive(g_rb)) return;
+    @try {
+        Vec3 tPos = {0,0,0};
+        if (!few1n_playerCarPos(g_orbitTargetActor, &tPos)) return;
+
+        Vec3 myPos = {0,0,0}, fwd = {0,0,1};
+        rbGetPosIl(g_rb, &myPos);
+        if (few1n_fwd(g_rb, &fwd)) { fwd.y = 0.0f; fwd = few1n_v3Norm(fwd); }
+        Vec3 right = few1n_v3Norm((Vec3){ fwd.z, 0.0f, -fwd.x });
+
+        Vec3 dest = tPos;
+        if (g_orbitFollowMode == 1) {
+            // Orbit: hedef etrafinda hizli yorunge
+            g_orbitAngle += 0.085f;
+            if (g_orbitAngle > 6.2831853f) g_orbitAngle -= 6.2831853f;
+            dest.x = tPos.x + cosf(g_orbitAngle) * g_orbitRadius;
+            dest.y = tPos.y + 0.45f;
+            dest.z = tPos.z + sinf(g_orbitAngle) * g_orbitRadius;
+        } else if (g_orbitFollowMode == 2) {
+            // Arkadan Konvoy Kilidi (8.5m arkasinda)
+            dest.x = tPos.x - fwd.x * 8.5f;
+            dest.y = tPos.y + 0.15f;
+            dest.z = tPos.z - fwd.z * 8.5f;
+        } else {
+            // Yan Yana Kapi Kapiya (3.6m saginda)
+            dest.x = tPos.x + right.x * 3.6f;
+            dest.y = tPos.y + 0.15f;
+            dest.z = tPos.z + right.z * 3.6f;
+        }
+
+        // Yumusak kilitleme + senkron hiz
+        Vec3 diff = { dest.x - myPos.x, dest.y - myPos.y, dest.z - myPos.z };
+        float dist = sqrtf(diff.x * diff.x + diff.y * diff.y + diff.z * diff.z);
+        if (dist > 35.0f || g_orbitFollowMode == 1) {
+            rbSetPosIl(g_rb, &dest);
+            Vec3 v = { diff.x * 4.0f, 0.0f, diff.z * 4.0f };
+            rbSetVelIl(g_rb, &v);
+        } else {
+            Vec3 v = { diff.x * 8.5f, diff.y * 4.0f, diff.z * 8.5f };
+            rbSetVelIl(g_rb, &v);
+        }
+        Vec3 zAng = { 0.0f, 0.0f, 0.0f };
+        rbSetAngVelIl(g_rb, &zAng);
+    } @catch (...) {}
+}
+
+// #4 Secili Oyuncuya Ozel Trafik Eskortu (SimpleSpawnBatchRPC -> tum odada senkron)
+// mode: 0=6 Arac VIP Eskort, 1=8 Arac Onunde Yaris Dalgasi, 2=12 Arac Cember Kusatma
+static bool few1n_syncSpawnTrafficAtTarget(int targetActor, int mode) {
+    if (!g_mFindObjectsPlural || !i_runtime_invoke || !i_array_new || !mbp_getPhotonView) return false;
+    Vec3 tPos = {0,0,0};
+    if (!few1n_playerCarPos(targetActor, &tPos)) return false;
+
+    void* tpCls   = few1n_classAnyImage("", "HR_TrafficPooling");
+    void* pvCls   = few1n_classAnyImage("Photon.Pun", "PhotonView");
+    if (!pvCls) pvCls = few1n_classAnyImage("", "PhotonView");
+    void* objCls  = few1n_classAnyImage("System", "Object");
+    void* intCls  = few1n_classAnyImage("System", "Int32");
+    void* byteCls = few1n_classAnyImage("System", "Byte");
+    void* fltCls  = few1n_classAnyImage("System", "Single");
+    void* boolCls = few1n_classAnyImage("System", "Boolean");
+    if (!tpCls || !pvCls || !objCls || !intCls || !byteCls || !fltCls || !boolCls) return false;
+    const char* prm[3] = { "String", "RpcTarget", "Object[]" };
+    void* mRPC = few1n_methodBySig(pvCls, "Void", prm, 3, 0);
+    void* tpType = few1n_typeObjOf(tpCls);
+    if (!mRPC || !tpType) return false;
+
+    @try {
+        void* a[1] = { tpType };
+        void* arr = few1n_safeInvoke(g_mFindObjectsPlural, NULL, a);
+        if (!ptrOk(arr) || few1n_rdI32(arr, 0x18, 0) <= 0) return false;
+        void* tp = few1n_rdPtr(arr, 0x20);
+        if (!unityAlive(tp)) return false;
+        void* pv = mbp_getPhotonView(tp);
+        if (!ptrOk(pv)) return false;
+
+        int count = (mode == 0) ? 6 : (mode == 1) ? 8 : 12;
+        int startMs = few1n_getTrafficStartMs(tp, tpCls);
+
+        void* aSlots = i_array_new(intCls, count);
+        void* aCars  = i_array_new(byteCls, count);
+        void* aPaint = i_array_new(byteCls, count);
+        void* aStart = i_array_new(fltCls, count * 3);
+        void* aTimes = i_array_new(intCls, count);
+        void* aOpps  = i_array_new(boolCls, count);
+        void* aSpds  = i_array_new(fltCls, count);
+        if (!ptrOk(aSlots) || !ptrOk(aCars) || !ptrOk(aPaint) || !ptrOk(aStart) || !ptrOk(aTimes) || !ptrOk(aOpps) || !ptrOk(aSpds)) return false;
+
+        int*     pSlots = (int*)((uintptr_t)aSlots + 0x20);
+        uint8_t* pCars  = (uint8_t*)((uintptr_t)aCars + 0x20);
+        uint8_t* pPaint = (uint8_t*)((uintptr_t)aPaint + 0x20);
+        float*   pStart = (float*)((uintptr_t)aStart + 0x20);
+        int*     pTimes = (int*)((uintptr_t)aTimes + 0x20);
+        uint8_t* pOpps  = (uint8_t*)((uintptr_t)aOpps + 0x20);
+        float*   pSpds  = (float*)((uintptr_t)aSpds + 0x20);
+
+        for (int i = 0; i < count; i++) {
+            pSlots[i] = 20 + i; // kendi 0..19 slotlariyla cakismasin
+            pCars[i]  = (uint8_t)(i % 6);
+            pPaint[i] = (uint8_t)((mode == 0) ? 0 : (i % 8));
+            float dx = 0.0f, dz = 0.0f;
+            if (mode == 0) {
+                // 6 Araclik VIP Eskort: on/arka + sol/sag koruma
+                static const float ex[6] = { -3.8f,  3.8f, -3.8f, 3.8f,  0.0f,  0.0f };
+                static const float ez[6] = {  8.0f,  8.0f, -8.0f,-8.0f, 16.0f,-16.0f };
+                dx = ex[i]; dz = ez[i];
+                pOpps[i] = 0; pSpds[i] = 135.0f;
+            } else if (mode == 1) {
+                // 8 Araclik Yaris Dalgasi (onune 2 serit)
+                dx = ((i % 2) == 0) ? -3.4f : 3.4f;
+                dz = 18.0f + (i / 2) * 14.0f;
+                pOpps[i] = 0; pSpds[i] = 180.0f;
+            } else {
+                // 12 Araclik Cember Kusatma
+                float ang = ((float)i / (float)count) * 6.2831853f;
+                dx = cosf(ang) * 12.0f;
+                dz = sinf(ang) * 12.0f;
+                pOpps[i] = 0; pSpds[i] = 0.0f;
+            }
+            pStart[i*3 + 0] = tPos.x + dx;
+            pStart[i*3 + 1] = tPos.y + 0.5f;
+            pStart[i*3 + 2] = tPos.z + dz;
+            pTimes[i] = startMs;
+        }
+        void* oArr = i_array_new(objCls, 7);
+        void** el = (void**)((uintptr_t)oArr + 0x20);
+        el[0] = aSlots; el[1] = aCars; el[2] = aPaint; el[3] = aStart; el[4] = aTimes; el[5] = aOpps; el[6] = aSpds;
+        void* rpcName = mkStr(@"SimpleSpawnBatchRPC");
+        int all = 0;
+        void* args[3] = { rpcName, &all, oArr };
+        bool crashed = false;
+        few1n_guardedInvoke(mRPC, pv, args, &crashed);
+        if (!crashed) {
+            FLog([NSString stringWithFormat:@"🚘 Hedef Trafik Eskortu: actor=%d mode=%d (%d arac)", targetActor, mode, count]);
+            return true;
+        }
+    } @catch (...) {}
+    return false;
+}
+
 // #1 & #15 Dev/Renkli 3D Plaka + Gizli Ülke Kodları (cn1/cn2/cn3/rusj2/rusj3/eu1/us1)
 static bool few1n_applyPlateWithCode(NSString *country, NSString *text) {
     if (!text || text.length == 0 || !i_runtime_invoke || !g_mFindObjectsPlural) return false;
@@ -10237,6 +10529,10 @@ static void h_roomLineSetup(void* self, void* a, void* b, unsigned char c, unsig
 - (void)injectPropertyPick;      // v115.0 (photon property enjektoru)
 - (void)kickAllPlayers;          // v115.0 (mass kick — menuye eklendi)
 - (void)forceWinPick;            // v114.68
+- (void)v126FormationDragMenu;
+- (void)v126OrbitFollowMenu;
+- (void)v126TargetTrafficEscortPick;
+- (void)v126TargetPaintPlatePick;
 - (void)copyCarPick;             // v114.69
 - (void)stealCarPick;            // v114.70
 - (void)becomeRealMasterMap;     // v114.72
@@ -11238,6 +11534,10 @@ static UIViewController* few1n_topVC(void) {
     y = [self actionRow:@"🚧  Trafik Fırlat (Önüne Trafik Aracı)" color:C_RED atY:y action:@selector(trafficStrike)];
     y = [self actionRow:@"🏷️  Başkasının İsmini Değiştir (Seç)" color:C_RED atY:y action:@selector(changeNamePick)];
     y = [self actionRow:@"🏁  Oyuncuyu Zorla Kazandır (Seç)" color:C_RED atY:y action:@selector(forceWinPick)];
+    y = [self actionRow:@"🏁  Formasyon & Canlı Drag Yarışı (3-2-1-GO)" color:C_GOLD atY:y action:@selector(v126FormationDragMenu)];
+    y = [self actionRow:@"🛸  Oyuncu Orbit / Konvoy Kilidi (Seç)" color:C_CYAN atY:y action:@selector(v126OrbitFollowMenu)];
+    y = [self actionRow:@"🚘  Seçili Oyuncuya Trafik Eskortu (Herkeste)" color:C_GOLD atY:y action:@selector(v126TargetTrafficEscortPick)];
+    y = [self actionRow:@"🎨  Seçili Oyuncuya Boya & Plaka Yayını (RPC)" color:C_ON atY:y action:@selector(v126TargetPaintPlatePick)];
     y = [self actionRow:@"💣  Oda Patlatma (Odadakileri Düşür)" color:C_RED atY:y action:@selector(tapRoomExplode)];
     y = [self actionRow:@"🧬  Photon Property Enjektörü (Gelişmiş)" color:C_RED atY:y action:@selector(injectPropertyPick)];
 
@@ -12411,6 +12711,14 @@ static void few1n_triggerRowView(UIView *v) {
     // ===== v125.0: OTOPILOT / OTOMATIK MAKAS (Physics.Raycast AI) =====
     if (isAutopilotEnabled) {
         few1n_tickAutopilot();
+    }
+
+    // ===== v126.0: CANLI DRAG YARISI + ORBIT / KONVOY KILIDI =====
+    if (g_dragRaceActive) {
+        few1n_tickDragRace();
+    }
+    if (g_orbitFollowMode > 0) {
+        few1n_tickOrbitFollow();
     }
 
     // ===== v125.0: SUREKLI TRAFIK SENKRON TEMIZLEYICI =====
@@ -18506,6 +18814,136 @@ static void few1n_joinTargetRoom(NSString *nm) {
     [self pickOtherPlayer:@"🏁 Zorla Kazandır" emoji:@"🏁" handler:^(void* p, int actor, NSString* nick){
         bool ok = few1n_forceWinTarget(actor);
         [self simpleAlert:(ok?@"✅ Gönderildi":@"⚠️ Olmadı") msg:(ok?[NSString stringWithFormat:@"%@ için 'kazandı' RPC'si gönderildi (deneysel).", nick]:@"Hedef/enz bulunamadı.")];
+    }];
+}
+
+// v126.0 #1: Formasyon & Canli Drag Yarisi (3-2-1-GO)
+- (void)v126FormationDragMenu {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"🏁 Formasyon & Canlı Drag Yarışı"
+        message:@"Odadaki oyuncuları diz veya 3-2-1-GO canlı drag yarışı başlat:"
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    [ac addAction:[UIAlertAction actionWithTitle:@"🏁 400m Canlı Drag Başlat (Diz + 3-2-1-GO)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        few1n_startDragRace(400.0f);
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"🚀 1 KM Canlı Drag Başlat (Diz + 3-2-1-GO)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        few1n_startDragRace(1000.0f);
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"📏 Sadece Drag Start Dizilimi (Yan Yana)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        int n = few1n_arrangeFormation(0);
+        [self simpleAlert:@"📏 Drag Dizilimi" msg:[NSString stringWithFormat:@"%d oyuncu yan yana start çizgisine dizildi.", n]];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"🚗 Tek Sıra Konvoy Dizilimi (Arkana)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        int n = few1n_arrangeFormation(1);
+        [self simpleAlert:@"🚗 Konvoy Dizilimi" msg:[NSString stringWithFormat:@"%d oyuncu arkana tek sıra konvoy dizildi.", n]];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"⭕ Buluşma Çemberi Dizilimi (14m)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        int n = few1n_arrangeFormation(2);
+        [self simpleAlert:@"⭕ Çember Dizilimi" msg:[NSString stringWithFormat:@"%d oyuncu etrafına çember şeklinde dizildi.", n]];
+    }]];
+    if (g_dragRaceActive) {
+        [ac addAction:[UIAlertAction actionWithTitle:@"🛑 Aktif Drag Yarışını İptal Et" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+            g_dragRaceActive = false;
+            few1n_sendRoomChat(@"🛑 [FEW1N DRAG] Yarış iptal edildi.");
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:ac];
+}
+
+// v126.0 #2: Oyuncu Etrafinda Orbit & Konvoy Kilidi
+- (void)v126OrbitFollowMenu {
+    NSString *st = (g_orbitFollowMode == 0) ? @"Kapalı"
+                 : (g_orbitFollowMode == 1) ? [NSString stringWithFormat:@"Orbit (Actor #%d)", g_orbitTargetActor]
+                 : (g_orbitFollowMode == 2) ? [NSString stringWithFormat:@"Arkadan Konvoy (Actor #%d)", g_orbitTargetActor]
+                 : [NSString stringWithFormat:@"Yan Yana (Actor #%d)", g_orbitTargetActor];
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"🛸 Oyuncu Orbit & Konvoy Kilidi"
+        message:[NSString stringWithFormat:@"Durum: %@\nHedef oyuncu ve takip stilini seç:", st]
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    void (^pickWithMode)(NSString*, int) = ^(NSString *title, int mode) {
+        [ac addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+            [self pickOtherPlayer:title emoji:@"🛸" handler:^(void* p, int actor, NSString* nick){
+                g_orbitTargetActor = actor;
+                g_orbitFollowMode = mode;
+                g_orbitAngle = 0.0f;
+                FLog([NSString stringWithFormat:@"🛸 Orbit/Konvoy aktif: %@ (actor=%d, mode=%d)", nick, actor, mode]);
+            }];
+        }]];
+    };
+    pickWithMode(@"🛸 Yörünge / Orbit Modu (Etrafında Dön)", 1);
+    pickWithMode(@"🚗 Arkadan Konvoy Kilidi (8.5m Takip)", 2);
+    pickWithMode(@"🏎️ Yan Yana Kapı Kapıya Kilidi", 3);
+    if (g_orbitFollowMode > 0) {
+        [ac addAction:[UIAlertAction actionWithTitle:@"🛑 Orbit / Konvoy Kilidini Kapat" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+            g_orbitFollowMode = 0;
+            g_orbitTargetActor = 0;
+            FLog(@"🛸 Orbit / Konvoy Kilidi KAPALI");
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:ac];
+}
+
+// v126.0 #4: Secili Oyuncuya Ozel Trafik Eskortu (SimpleSpawnBatchRPC)
+- (void)v126TargetTrafficEscortPick {
+    [self pickOtherPlayer:@"🚘 Hedef Oyuncuya Trafik Eskortu" emoji:@"🚘" handler:^(void* p, int actor, NSString* nick){
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"🚘 %@ — Trafik Eskortu", nick]
+            message:@"Seçili oyuncunun konumuna senkron trafik gönder:"
+            preferredStyle:UIAlertControllerStyleActionSheet];
+        void (^sendMode)(NSString*, int) = ^(NSString *title, int mode) {
+            [ac addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+                bool ok = few1n_syncSpawnTrafficAtTarget(actor, mode);
+                [self simpleAlert:(ok ? @"✅ Gönderildi" : @"⚠️ Olmadı")
+                    msg:(ok ? [NSString stringWithFormat:@"%@ etrafına senkron trafik gönderildi!", nick]
+                            : @"HR_TrafficPooling veya hedef araç konumu bulunamadı.")];
+            }]];
+        };
+        sendMode(@"🚓 6 Araçlık VIP Eskort Konvoyu", 0);
+        sendMode(@"🌊 8 Araçlık Önüne Yarış Dalgası", 1);
+        sendMode(@"⭕ 12 Araçlık Çember Kuşatma", 2);
+        [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+        [self present:ac];
+    }];
+}
+
+// v126.0 #5: Secili Oyuncuya Boya & Plaka Yayini (LoadTuners RPC)
+- (void)v126TargetPaintPlatePick {
+    [self pickOtherPlayer:@"🎨 Oyuncuya Boya & Plaka Yayını" emoji:@"🎨" handler:^(void* p, int actor, NSString* nick){
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"🎨 %@ — LoadTuners RPC", nick]
+            message:@"Diğer oyuncunun aracına senkron görünüm gönder:"
+            preferredStyle:UIAlertControllerStyleActionSheet];
+        [ac addAction:[UIAlertAction actionWithTitle:@"✨ HDR Neon Boya Bas (RPC)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+            int n = few1n_remoteApplyTuningToActor(actor, 1, nil);
+            [self simpleAlert:(n > 0 ? @"✅ Gönderildi" : @"⚠️ Olmadı")
+                msg:(n > 0 ? [NSString stringWithFormat:@"%@ aracına HDR Neon Boya LoadTuners RPC yollandı!", nick] : @"Hedef TuningManager bulunamadı.")];
+        }]];
+        [ac addAction:[UIAlertAction actionWithTitle:@"🛸 UFO 90° Kamber Bas (RPC)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+            int n = few1n_remoteApplyTuningToActor(actor, 2, nil);
+            [self simpleAlert:(n > 0 ? @"✅ Gönderildi" : @"⚠️ Olmadı")
+                msg:(n > 0 ? [NSString stringWithFormat:@"%@ aracına UFO 90° Kamber RPC yollandı!", nick] : @"Hedef TuningManager bulunamadı.")];
+        }]];
+        [ac addAction:[UIAlertAction actionWithTitle:@"🪪 Özel Plaka Bas (Zipper LoadTuners)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+            UIAlertController *pr = [UIAlertController alertControllerWithTitle:@"🪪 Hedef Plaka Yaz"
+                message:[NSString stringWithFormat:@"%@ aracına basılacak plaka:", nick]
+                preferredStyle:UIAlertControllerStyleAlert];
+            [pr addTextFieldWithConfigurationHandler:^(UITextField *tf){ tf.placeholder = @"FEW1N"; tf.text = @"FEW1N"; }];
+            [pr addAction:[UIAlertAction actionWithTitle:@"Gönder" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x){
+                NSString *txt = pr.textFields.firstObject.text;
+                if (txt.length == 0) txt = @"FEW1N";
+                int n = few1n_injectRemotePlateZipper(actor, @"tr", txt);
+                if (n <= 0) n = few1n_remoteApplyTuningToActor(actor, 0, txt);
+                [self simpleAlert:(n > 0 ? @"✅ Plaka Yollandı" : @"⚠️ Olmadı")
+                    msg:(n > 0 ? [NSString stringWithFormat:@"%@ -> '%@' plakası LoadTuners RPC ile yollandı!", nick, txt] : @"Hedef TuningManager bulunamadı.")];
+            }]];
+            [pr addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+            [self present:pr];
+        }]];
+        [ac addAction:[UIAlertAction actionWithTitle:@"🚗 Benim Arabamı Ona Klonla (Tam Görünüm)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+            bool ok = few1n_copyMyCarToTarget(actor);
+            [self simpleAlert:(ok ? @"✅ Klonlandı" : @"⚠️ Olmadı")
+                msg:(ok ? [NSString stringWithFormat:@"%@ aracına senin tam tuning verin yollandı!", nick] : @"Hedef veya senin tuning verin bulunamadı.")];
+        }]];
+        [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+        [self present:ac];
     }];
 }
 // 🚗 Aracını hedefe kopyala (hedefin araci = senin aracin klonu, herkeste)
