@@ -8876,6 +8876,211 @@ static void few1n_liveSetupContext(void) {
         return !cr;
     };
 
+    // ========================================================================
+    // v128.0: OTA SUPERCHARGER BRIDGE (Fizik/Raycast + Dinamik HUD + HTTP + Field Reflection)
+    // ========================================================================
+    // 1) Fizik, Konum & Raycast (Vec3)
+    api[@"myCar"] = ^NSDictionary*(void) {
+        return @{
+            @"rb":    unityAlive(g_rb) ? few1n_ptrToHandle(g_rb) : @"",
+            @"rccp":  unityAlive(g_myRccp) ? few1n_ptrToHandle(g_myRccp) : @"",
+            @"alive": @(unityAlive(g_rb) ? YES : NO)
+        };
+    };
+    api[@"getPos"] = ^id(void) {
+        if (!unityAlive(g_rb)) return [NSNull null];
+        Vec3 p = {0,0,0};
+        @try { rbGetPosIl(g_rb, &p); } @catch (...) { return [NSNull null]; }
+        return @{ @"x": @(p.x), @"y": @(p.y), @"z": @(p.z) };
+    };
+    api[@"setPos"] = ^BOOL(double x, double y, double z) {
+        if (!unityAlive(g_rb)) return NO;
+        Vec3 p = { (float)x, (float)y, (float)z };
+        @try { rbSetPosIl(g_rb, &p); return YES; } @catch (...) { return NO; }
+    };
+    api[@"getVel"] = ^id(void) {
+        if (!unityAlive(g_rb)) return [NSNull null];
+        Vec3 v = {0,0,0};
+        @try { rbGetVelIl(g_rb, &v); } @catch (...) { return [NSNull null]; }
+        float kmh = sqrtf(v.x * v.x + v.z * v.z) * 3.6f;
+        return @{ @"x": @(v.x), @"y": @(v.y), @"z": @(v.z), @"kmh": @(kmh) };
+    };
+    api[@"setVel"] = ^BOOL(double x, double y, double z) {
+        if (!unityAlive(g_rb)) return NO;
+        Vec3 v = { (float)x, (float)y, (float)z };
+        @try { rbSetVelIl(g_rb, &v); return YES; } @catch (...) { return NO; }
+    };
+    api[@"getFwd"] = ^id(void) {
+        if (!unityAlive(g_rb)) return [NSNull null];
+        Vec3 f = {0,0,1};
+        @try { if (!few1n_fwd(g_rb, &f)) return [NSNull null]; } @catch (...) { return [NSNull null]; }
+        return @{ @"x": @(f.x), @"y": @(f.y), @"z": @(f.z) };
+    };
+    api[@"playerPos"] = ^id(int actor) {
+        if (actor <= 0) return [NSNull null];
+        Vec3 p = {0,0,0};
+        @try { if (!few1n_playerCarPos(actor, &p)) return [NSNull null]; } @catch (...) { return [NSNull null]; }
+        return @{ @"x": @(p.x), @"y": @(p.y), @"z": @(p.z) };
+    };
+    api[@"raycast"] = ^BOOL(double ox, double oy, double oz, double dx, double dy, double dz, double maxDist) {
+        Vec3 o = { (float)ox, (float)oy, (float)oz };
+        Vec3 d = few1n_v3Norm((Vec3){ (float)dx, (float)dy, (float)dz });
+        return few1n_physicsRaycast(o, d, (float)maxDist) ? YES : NO;
+    };
+
+    // 2) Dinamik HUD / Overlay Cizim Motoru (keyed UILabel widget'lari)
+    static NSMutableDictionary<NSString*, UILabel*> *s_otaHuds = nil;
+    if (!s_otaHuds) s_otaHuds = [NSMutableDictionary new];
+    UIColor* (^parseHexColor)(NSString*, UIColor*) = ^UIColor*(NSString *hex, UIColor *defCol) {
+        if (![hex isKindOfClass:[NSString class]] || hex.length < 6) return defCol;
+        NSString *clean = [hex stringByReplacingOccurrencesOfString:@"#" withString:@""];
+        unsigned int val = 0;
+        [[NSScanner scannerWithString:clean] scanHexInt:&val];
+        if (clean.length == 8) {
+            return [UIColor colorWithRed:((val >> 24) & 0xFF)/255.0
+                                   green:((val >> 16) & 0xFF)/255.0
+                                    blue:((val >>  8) & 0xFF)/255.0
+                                   alpha:(val & 0xFF)/255.0];
+        }
+        return [UIColor colorWithRed:((val >> 16) & 0xFF)/255.0
+                               green:((val >>  8) & 0xFF)/255.0
+                                blue:(val & 0xFF)/255.0
+                               alpha:0.82];
+    };
+    api[@"showHUD"] = ^(NSString *hudId, NSString *text, double x, double y, double w, double h, NSString *bgHex, NSString *txtHex) {
+        if (!hudId.length) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIWindow *win = nil;
+            for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+                if ([sc isKindOfClass:[UIWindowScene class]]) {
+                    for (UIWindow *ww in ((UIWindowScene*)sc).windows) {
+                        if (ww.isKeyWindow) { win = ww; break; }
+                    }
+                }
+                if (win) break;
+            }
+            if (!win) win = UIApplication.sharedApplication.windows.firstObject;
+            if (!win) return;
+            UILabel *lbl = s_otaHuds[hudId];
+            if (!lbl) {
+                lbl = [[UILabel alloc] initWithFrame:CGRectMake(x, y, w > 20 ? w : 180, h > 16 ? h : 36)];
+                lbl.userInteractionEnabled = NO;
+                lbl.numberOfLines = 0;
+                lbl.textAlignment = NSTextAlignmentCenter;
+                lbl.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightBold];
+                lbl.layer.cornerRadius = 10.0;
+                lbl.layer.masksToBounds = YES;
+                lbl.layer.borderWidth = 1.0;
+                lbl.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
+                s_otaHuds[hudId] = lbl;
+            }
+            if (lbl.superview != win) [win addSubview:lbl];
+            lbl.frame = CGRectMake(x, y, w > 20 ? w : 180, h > 16 ? h : 36);
+            lbl.backgroundColor = parseHexColor(bgHex, [UIColor colorWithWhite:0.05 alpha:0.78]);
+            lbl.textColor = parseHexColor(txtHex, [UIColor whiteColor]);
+            lbl.text = text ?: @"";
+            lbl.hidden = NO;
+            [win bringSubviewToFront:lbl];
+        });
+    };
+    api[@"hideHUD"] = ^(NSString *hudId) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!hudId.length || [hudId isEqualToString:@"*"]) {
+                for (UILabel *l in s_otaHuds.allValues) [l removeFromSuperview];
+                [s_otaHuds removeAllObjects];
+            } else {
+                UILabel *l = s_otaHuds[hudId];
+                if (l) { [l removeFromSuperview]; [s_otaHuds removeObjectForKey:hudId]; }
+            }
+        });
+    };
+
+    // 3) Genel Async HTTP Fetch (Dis API, ceviri, webhook, bulut config)
+    api[@"httpFetch"] = ^(NSString *urlStr, NSString *method, NSString *body, NSDictionary *headers, JSValue *cb) {
+        if (!urlStr.length) return;
+        NSURL *url = [NSURL URLWithString:urlStr];
+        if (!url) {
+            if (cb && !cb.isUndefined && !cb.isNull) [cb callWithArguments:@[@(0), @"", @"Invalid URL"]];
+            return;
+        }
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url
+            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:12.0];
+        req.HTTPMethod = (method.length > 0) ? method.uppercaseString : @"GET";
+        if ([headers isKindOfClass:[NSDictionary class]]) {
+            for (id k in headers) {
+                if ([k isKindOfClass:[NSString class]] && [headers[k] isKindOfClass:[NSString class]]) {
+                    [req setValue:headers[k] forHTTPHeaderField:k];
+                }
+            }
+        }
+        if (body.length > 0 && ![req.HTTPMethod isEqualToString:@"GET"]) {
+            req.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
+        }
+        JSManagedValue *managedCb = (cb && !cb.isUndefined && !cb.isNull)
+            ? [JSManagedValue managedValueWithValue:cb] : nil;
+        if (managedCb) [g_liveCtx.virtualMachine addManagedReference:managedCb withOwner:g_liveCtx];
+        [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+            NSInteger code = [resp isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse*)resp).statusCode : 0;
+            NSString *txt = data ? ([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"") : @"";
+            NSString *errMsg = err ? (err.localizedDescription ?: @"Error") : @"";
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (managedCb && managedCb.value && !managedCb.value.isUndefined && !managedCb.value.isNull) {
+                    [managedCb.value callWithArguments:@[@(code), txt, errMsg]];
+                }
+                if (managedCb && g_liveCtx) [g_liveCtx.virtualMachine removeManagedReference:managedCb withOwner:g_liveCtx];
+            });
+        }] resume];
+    };
+
+    // 4) Dinamik Alan Erisimi (Oyun guncellense de kirilmayan field reflection)
+    api[@"getFieldOffset"] = ^int(NSString *ns, NSString *clsName, NSString *fieldName) {
+        if (!clsName.length || !fieldName.length || !i_class_get_field_from_name || !i_field_get_offset) return -1;
+        void* cls = few1n_classAnyImage(ns ? ns.UTF8String : "", clsName.UTF8String);
+        if (!cls) return -1;
+        void* fld = i_class_get_field_from_name(cls, fieldName.UTF8String);
+        if (!fld) return -1;
+        return (int)i_field_get_offset(fld);
+    };
+    api[@"readBool"] = ^BOOL(NSString *objHandle, int off) {
+        void* obj = few1n_handleToPtr(objHandle);
+        if (!ptrOk(obj) || off < 0 || off >= 0x4000 || !few1n_memOk((void*)((uintptr_t)obj + off))) return NO;
+        return (*(uint8_t*)((uintptr_t)obj + off)) != 0 ? YES : NO;
+    };
+    api[@"writeBool"] = ^BOOL(NSString *objHandle, int off, BOOL val) {
+        void* obj = few1n_handleToPtr(objHandle);
+        if (!ptrOk(obj) || off < 0 || off >= 0x4000 || !few1n_memOk((void*)((uintptr_t)obj + off))) return NO;
+        *(uint8_t*)((uintptr_t)obj + off) = val ? 1 : 0;
+        return YES;
+    };
+    api[@"readPtr"] = ^NSString*(NSString *objHandle, int off) {
+        void* obj = few1n_handleToPtr(objHandle);
+        if (!ptrOk(obj) || off < 0 || off >= 0x4000) return @"";
+        void* p = few1n_rdPtr(obj, (uintptr_t)off);
+        return ptrOk(p) ? few1n_ptrToHandle(p) : @"";
+    };
+    api[@"setField"] = ^BOOL(NSString *objHandle, NSString *ns, NSString *clsName, NSString *fieldName, id val) {
+        void* obj = few1n_handleToPtr(objHandle);
+        if (!ptrOk(obj) || !clsName.length || !fieldName.length || !i_class_get_field_from_name || !i_field_get_offset) return NO;
+        void* cls = few1n_classAnyImage(ns ? ns.UTF8String : "", clsName.UTF8String);
+        if (!cls) return NO;
+        void* fld = i_class_get_field_from_name(cls, fieldName.UTF8String);
+        if (!fld) return NO;
+        int off = (int)i_field_get_offset(fld);
+        if (off < 0 || off >= 0x4000 || !few1n_memOk((void*)((uintptr_t)obj + off))) return NO;
+        if ([val isKindOfClass:[NSNumber class]]) {
+            const char *ot = [(NSNumber*)val objCType];
+            if (ot && (ot[0] == 'c' || ot[0] == 'B')) {
+                *(uint8_t*)((uintptr_t)obj + off) = [(NSNumber*)val boolValue] ? 1 : 0;
+            } else if (ot && (ot[0] == 'd' || ot[0] == 'f')) {
+                *(float*)((uintptr_t)obj + off) = [(NSNumber*)val floatValue];
+            } else {
+                *(int*)((uintptr_t)obj + off) = [(NSNumber*)val intValue];
+            }
+            return YES;
+        }
+        return NO;
+    };
+
     g_liveCtx[@"FEW1N"] = api;
 }
 
