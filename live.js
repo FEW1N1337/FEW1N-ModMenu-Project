@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.0 — DLSS 4 (UNITY 6 STP) + ANİMASYONLU PLAKA + OTO ÇEVİRİCİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.1 — HERKESTE CANLI ODA TRAFİĞİ + RESET RPC + DLSS 4 (STP)
 // ============================================================================
 
-FEW1N.setMeta("6.0", "🚀 DLSS 4 (Unity 6 STP + TAA) + 🚔 Animasyonlu 3D Plaka + 🌍 Oto Çevirici");
+FEW1N.setMeta("6.1", "🚦 Herkeste Canlı Oda Trafiği + 🚪 Start Reset RPC + 🚀 DLSS 4 (STP) + 🚔 Animasyonlu Plaka");
 FEW1N.clearActions();
 
 var g_rainbowPaintOn = false;
@@ -1715,6 +1715,83 @@ addBtnIn("💬", "auto_tr_history", "📋 Son Çeviriler (Yabancı -> Türkçe G
     FEW1N.alert("📋 Son Çeviriler (" + g_autoTrLog.length + ")", g_autoTrLog.join("\n\n"));
 });
 
-// v5.9: Başlangıçta aktif JS işi yoksa native liveTick'i duraklat (0 boşta CPU/JSC geçişi)
+// ============================================================================
+// 🚦 v6.1: HERKESTE CANLI ODA TRAFİK KONTROLÜ (HR_TrafficSettingsPhoton Room Props)
+//          + ODADAKİ HERKESİ RESETLE (HR_PhotonHandler.StartCloseRPC / TeleportAndOpenRPC)
+// ============================================================================
+function applyRoomTrafficProps(amount, speed, agression, label) {
+    if (!FEW1N.setRoomProp) {
+        FEW1N.alert("⚠️ Hata", "FEW1N.setRoomProp bulunamadı.");
+        return;
+    }
+    var ok1 = FEW1N.setRoomProp("TrafAmountRun", amount, false);
+    var ok2 = FEW1N.setRoomProp("TrafSpeedRun", speed, false);
+    var ok3 = FEW1N.setRoomProp("TrafAgressionRun", agression, false);
+    if (ok1 || ok2 || ok3) {
+        FEW1N.log("🚦 Oda Trafiği Güncellendi: Amount=" + amount + " Speed=" + speed + " Agression=" + agression);
+        FEW1N.alert(label || "🚦 Oda Trafiği Güncellendi!",
+            "Odadaki TÜM oyunculara Photon Room Property yollandı:\n" +
+            "• Miktar (TrafAmountRun): " + amount + "\n" +
+            "• Hız (TrafSpeedRun): " + speed + "\n" +
+            "• Agresiflik (TrafAgressionRun): " + agression);
+    } else {
+        FEW1N.alert("⚠️ Odada Değilsin", "Bu özellik aktif bir multiplayer odasında çalışır.");
+    }
+}
+
+addBtnIn("🚦", "room_traf_empty", "🏜️ Oda Trafiği: Bomboş Yol (HERKESTE · 0 Trafik)", "green", function () {
+    applyRoomTrafficProps(0, 0, 0, "🏜️ Oda Trafiği Sıfırlandı (HERKESTE)");
+});
+
+addBtnIn("🚦", "room_traf_f1", "🚀 Oda Trafiği: F1 Roket Hızı (HERKESTE · 350 Hız + 100 Agresif)", "red", function () {
+    applyRoomTrafficProps(90, 350, 100, "🚀 F1 Roket Trafiği Aktif (HERKESTE)");
+});
+
+addBtnIn("🚦", "room_traf_chaos", "🔥 Oda Trafiği: İstanbul Kaosu (HERKESTE · 180 Yoğunluk)", "gold", function () {
+    applyRoomTrafficProps(180, 160, 100, "🔥 İstanbul Kaosu Aktif (HERKESTE)");
+});
+
+addBtnIn("🚦", "room_traf_custom", "🎛️ Oda Trafiği Özel Ayarla (Miktar,Hız,Agresif — HERKESTE)", "cyan", function () {
+    FEW1N.prompt("🎛️ Canlı Oda Trafiği (HERKESTE)",
+        "Virgülle 3 değer gir: Miktar, Hız, Agresiflik\n(Normal: 40,100,40 | Roket: 100,350,100)",
+        "100,250,90", "100,250,90", function (txt) {
+            if (!txt) return;
+            var parts = txt.split(",");
+            var amt = parseInt(parts[0], 10); if (isNaN(amt)) amt = 40;
+            var spd = parseInt(parts[1], 10); if (isNaN(spd)) spd = 100;
+            var agr = parseInt(parts[2], 10); if (isNaN(agr)) agr = 40;
+            applyRoomTrafficProps(amt, spd, agr, "🎛️ Özel Oda Trafiği Uygulandı!");
+        });
+});
+
+addBtnIn("🚦", "room_traf_reset", "🔄 Oda Trafiğini Normale Döndür (40 / 100 / 40)", "white", function () {
+    applyRoomTrafficProps(40, 100, 40, "🔄 Oda Trafiği Normale Döndü");
+});
+
+function firePhotonHandlerRpcAll(rpcName, title) {
+    if (!FEW1N.findObjects || !FEW1N.sendRPC) {
+        FEW1N.alert("⚠️ Hata", "findObjects / sendRPC bulunamadı.");
+        return;
+    }
+    var list = FEW1N.findObjects("", "HR_PhotonHandler");
+    if (!list || list.length === 0) {
+        FEW1N.alert("⚠️ Bulunamadı", "HR_PhotonHandler yok (yarış/odada olmalısın).");
+        return;
+    }
+    var ok = FEW1N.sendRPC(list[0], rpcName, 0, []); // RpcTarget.All = 0
+    FEW1N.alert(ok ? ("✅ " + title) : "⚠️ Gönderilemedi",
+        ok ? ("HR_PhotonHandler." + rpcName + "() odadaki herkese (RpcTarget.All) yollandı!")
+           : (rpcName + " gönderilemedi (odada olmalısın)."));
+}
+
+addBtnIn("ODA", "rpc_tp_and_open", "🚪 Herkesi Start'a Resetle (TeleportAndOpenRPC — HERKESTE)", "gold", function () {
+    firePhotonHandlerRpcAll("TeleportAndOpenRPC", "Start Reset Yollandı");
+});
+
+addBtnIn("ODA", "rpc_start_close", "🎬 Oda Geçiş Ekranı Tetikle (StartCloseRPC — HERKESTE)", "red", function () {
+    firePhotonHandlerRpcAll("StartCloseRPC", "StartCloseRPC Yollandı");
+});
+
+// v6.1: Başlangıçta aktif JS işi yoksa native liveTick'i duraklat (0 boşta CPU/JSC geçişi)
 syncLiveTickActive();
 
