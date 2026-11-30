@@ -3053,6 +3053,8 @@ static void* g_mVoteKickStartRPC = NULL;
 static void* g_mVoteKickStart = NULL;
 static void* g_mGetVoteKickPac = NULL;
 static bool  g_voteKickFullYes = true;
+static int   g_myVoteKickTarget = 0;       // v128.3: Sadece BIZIM baslattigimiz oylamaya 99 EVET bas
+static double g_myVoteKickAt = 0.0;
 static void few1n_claimMaster(void);
 static void few1n_forceLocalMasterForVoteKick(void) {
     if (!pn_getCurrentRoom || !pn_getLocalPlayer) return;
@@ -3307,7 +3309,10 @@ static bool few1n_makeVoteKickFullYes(void) {
         // Eğer kullanıcı "Oylamayı Full Evet Yap" toggle'ını kapattıysa başkalarına karışma
         if (!g_voteKickFullYes) return false;
 
-        // ===== SENARYO B: BAŞKASINA KARŞI OYLAMA (target != myActor) -> 99 EVET BAS VE AT =====
+        // v128.3: SADECE BIZIM baslattigimiz oylamaya 99 EVET bas — baskasinin actigi oylamayi guclendirme!
+        if (target <= 0 || target != g_myVoteKickTarget || (CACurrentMediaTime() - g_myVoteKickAt) > 15.0) return false;
+
+        // ===== SENARYO B: BIZIM BASKASINA ACTIGIMIZ OYLAMA -> 99 EVET BAS VE AT =====
         few1n_claimMaster(); few1n_forceLocalMasterForVoteKick();
 
         int eligible = *(int*)((uintptr_t)vk + 0x48);
@@ -3391,6 +3396,7 @@ static void few1n_forceStartVoteKickDirect(void* vk, void* targetPlayer) {
         few1n_claimMaster(); few1n_forceLocalMasterForVoteKick();
         few1n_resetVoteKickCooldowns(vk);
         int targetActor = ply_getActorNumber ? ply_getActorNumber(targetPlayer) : *(int*)((uintptr_t)targetPlayer + 0x18);
+        if (targetActor > 0) { g_myVoteKickTarget = targetActor; g_myVoteKickAt = CACurrentMediaTime(); }
         if (targetActor <= 0) return;
         int myActor = (pn_getLocalPlayer && ply_getActorNumber) ? ply_getActorNumber(pn_getLocalPlayer()) : 1;
 
@@ -3467,6 +3473,10 @@ static void h_voteKickOnPlayerEntered(void* self, void* newPlayer) {
 // Oyun içi normal VoteKick butonuna basıldığında da süre beklemeden anında başlatır
 static void (*o_voteKickMkw)(void*, void*) = NULL;
 static void h_voteKickMkw(void* self, void* targetPlayer) {
+    if (ptrOk(targetPlayer)) {
+        int ta = ply_getActorNumber ? ply_getActorNumber(targetPlayer) : *(int*)((uintptr_t)targetPlayer + 0x18);
+        if (ta > 0) { g_myVoteKickTarget = ta; g_myVoteKickAt = CACurrentMediaTime(); }
+    }
     if (ptrOk(self)) {
         few1n_claimMaster(); few1n_forceLocalMasterForVoteKick();
         few1n_resetVoteKickCooldowns(self);
@@ -13399,6 +13409,8 @@ static BOOL g_favDidMove = NO;
             if (!ptrOk(player) || !ptrOk(vk) || !g_mVoteKickStart) return;
             @try {
                 // v114.42: Odaya girer girmez beklemeden oylama başlatmak için Master al ve 60sn/180sn kilitleri sıfırla
+                int ta = ply_getActorNumber ? ply_getActorNumber(player) : *(int*)((uintptr_t)player + 0x18);
+                if (ta > 0) { g_myVoteKickTarget = ta; g_myVoteKickAt = CACurrentMediaTime(); }
                 few1n_claimMaster();
                 few1n_resetVoteKickCooldowns(vk);
                 void* args[1] = { player };
