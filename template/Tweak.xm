@@ -12161,7 +12161,7 @@ static BOOL g_favDidMove = NO;
                         few1n_saveFavs();
                         // Diger satirlari yeni siraya yumusak kaydir (suruklenen haric)
                         [visFavs exchangeObjectAtIndex:curPos withObjectAtIndex:swapPos];
-                        CGFloat yy = 6.0;
+                        __block CGFloat yy = 6.0;
                         [UIView animateWithDuration:0.14 animations:^{
                             for (UIView *row in visFavs) {
                                 NSNumber *adv = objc_getAssociatedObject(row, "adv");
