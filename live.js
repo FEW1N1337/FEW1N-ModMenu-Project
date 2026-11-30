@@ -1,13 +1,19 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v5.8 — 4 YENİ NESİL AI AJANI + FAVORİLER + URP FSR
+// FEW1N LIVE OTA SCRIPT (live.js) v5.9 — ANİMASYONLU 3D PLAKA + OTO CHAT ÇEVİRİCİ
 // ============================================================================
 
-FEW1N.setMeta("5.8", "🤖 4 AI Ajanı (Moderatör, Hayal Et->Araba, Co-Pilot, Çevirmen) + Favoriler + URP FSR");
+FEW1N.setMeta("5.9", "🚔 Animasyonlu 3D Plaka (HERKESTE) + 🌍 Oto Yabancı Chat Çevirici + 4 AI Ajanı");
 FEW1N.clearActions();
 
 var g_rainbowPaintOn = false;
 var g_rainbowPlateOn = false;
 var g_policePaintOn  = false;
+var g_animPlateOn    = false;
+var g_animPlateTick  = 0;
+var g_animPlateIdx   = 0;
+var g_autoTrOn       = false;
+var g_autoTrLastMs   = 0;
+var g_autoTrLog      = [];
 var g_keepRoomTopOn  = false;
 var g_chromeOn       = false;
 var g_darkGlassOn    = false;
@@ -52,7 +58,7 @@ var _origRename   = FEW1N.renameMenuRow;
 var _masterTickReg = false;
 
 function hasAnyActiveLiveJob() {
-    if (g_rainbowPaintOn || g_rainbowPlateOn || g_policePaintOn ||
+    if (g_rainbowPaintOn || g_rainbowPlateOn || g_policePaintOn || g_animPlateOn ||
         g_keepRoomTopOn || g_turboRoomOn || g_sniperOn) return true;
     if (g_autoBanVkOn) {
         var b = (typeof loadPermBans === "function") ? loadPermBans() : [];
@@ -1525,6 +1531,140 @@ addBtnIn("💬", "ai_translate_send", "🌍 AI Çevir & Odaya Gönder (en/ru/ar/
     );
 });
 
-// v5.8: Başlangıçta aktif JS işi yoksa native liveTick'i duraklat (0 boşta CPU/JSC geçişi)
+// ============================================================================
+// 🚔 #1 ANİMASYONLU 3D PLAKA — HERKESTE (POLİS ⇄ DUR! / ÖZEL KAYAN YAZI — v5.9)
+// ============================================================================
+function getAnimPlateFrames() {
+    var raw = FEW1N.getPref ? FEW1N.getPref("anim_plate_frames", "POLİS|#FF1133;DUR!|#0099FF") : "POLİS|#FF1133;DUR!|#0099FF";
+    var parts = String(raw || "").split(";");
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+        var p = parts[i].trim();
+        if (!p) continue;
+        var sp = p.split("|");
+        var txt = (sp[0] || "FEW1N").trim();
+        var col = (sp[1] && sp[1].trim().charAt(0) === "#") ? sp[1].trim() : "#FFD700";
+        out.push({ text: txt, color: col });
+    }
+    if (out.length === 0) out.push({ text: "POLİS", color: "#FF1133" }, { text: "DUR!", color: "#0099FF" });
+    return out;
+}
+
+function applyAnimPlateStep() {
+    var frames = getAnimPlateFrames();
+    var fr = frames[g_animPlateIdx % frames.length];
+    g_animPlateIdx = (g_animPlateIdx + 1) % frames.length;
+    var rich = "<size=250><color=" + fr.color + "><b>" + fr.text + "</b></color></size>";
+    var payload = JSON.stringify({ tuners: [{ key: "MPlate", value: JSON.stringify({ country: "TR", plate: rich }) }] });
+    applyAndSaveToMyCar("", payload, false);
+}
+
+if (_origAddTog || _origAddTogIn) {
+    var _apCur = addTogIn("🎨", "anim_3d_plate", "🚔 Animasyonlu 3D Plaka (POLİS ⇄ DUR! — HERKESTE)", "Her 1.5sn'de bir plaka metni & rengi otomatik değişir (herkeste görünür)", false, function (isOn) {
+        g_animPlateOn = !!isOn;
+        if (g_animPlateOn) {
+            g_rainbowPlateOn = false;
+            g_animPlateIdx = 0;
+            g_animPlateTick = 0;
+            applyAnimPlateStep();
+        }
+    });
+    if (_apCur !== undefined) g_animPlateOn = !!_apCur;
+}
+
+addBtnIn("🎨", "anim_3d_plate_edit", "✏️ Animasyon Plaka Karelerini Ayarla", "gold", function () {
+    var cur = FEW1N.getPref ? FEW1N.getPref("anim_plate_frames", "POLİS|#FF1133;DUR!|#0099FF") : "POLİS|#FF1133;DUR!|#0099FF";
+    FEW1N.prompt(
+        "✏️ Animasyonlu Plaka Kareleri",
+        "Kareleri ';' ile, metin ve rengi '|' ile ayır.\nÖrnekler:\n• POLİS|#FF1133;DUR!|#0099FF\n• FEW1N|#FFD700;KING|#00FFFF;VIP|#FF00FF",
+        "POLİS|#FF1133;DUR!|#0099FF",
+        cur,
+        function (val) {
+            if (!val || !val.trim()) return;
+            if (FEW1N.setPref) FEW1N.setPref("anim_plate_frames", val.trim());
+            g_animPlateIdx = 0;
+            if (g_animPlateOn) applyAnimPlateStep();
+            FEW1N.alert("✅ Kaydedildi!", "Yeni kareler:\n" + val.trim() + "\n\n'🚔 Animasyonlu 3D Plaka' açıksa hemen dönmeye başlar!");
+        }
+    );
+});
+
+if (FEW1N.onTick) {
+    FEW1N.onTick(function () {
+        if (!g_animPlateOn) return;
+        g_animPlateTick++;
+        if (g_animPlateTick % 5 !== 0) return; // ~1.5sn (5 * 0.3s) — kasma & RPC flood yapmaz
+        applyAnimPlateStep();
+    });
+}
+
+// ============================================================================
+// 🌍 #6 OTO YABANCI CHAT ÇEVİRİCİ (-> TÜRKÇE, CANLI DİNLEYİCİ — v5.9)
+// ============================================================================
+var kTrCommon = [
+    "selam", "merhaba", "naber", "kanka", "abi", "reis", "gel", "git", "araba",
+    "yarış", "yaris", "oda", "tamam", "evet", "hayır", "hayir", "yok", "var",
+    "güzel", "guzel", "kral", "hızlı", "hizli", "nasıl", "nasil", "nerede", "ben", "sen"
+];
+
+function isLikelyForeignMsg(txt) {
+    if (!txt || txt.length < 3) return false;
+    // Kiril (Rusça), Arapça, Yunanca, Çince/Japonca/Korece -> kesin yabancı!
+    if (/[\u0400-\u04FF\u0600-\u06FF\u0370-\u03FF\u3040-\u9FFF]/.test(txt)) return true;
+    // Türkçe özel harf varsa Türkçe
+    if (/[ğüşıöçĞÜŞİÖÇ]/.test(txt)) return false;
+    var low = txt.toLowerCase();
+    for (var i = 0; i < kTrCommon.length; i++) {
+        if (low.indexOf(kTrCommon[i]) !== -1) return false;
+    }
+    // En az 4 harfli İngilizce/Avrupa kelimesi içeriyorsa çevir
+    return /[a-z]{4,}/i.test(txt);
+}
+
+function handleIncomingChatForAutoTr(rawLine) {
+    if (!g_autoTrOn || !rawLine || !FEW1N.aiAsk) return;
+    var clean = stripHtmlTags(rawLine);
+    if (!clean || clean.indexOf("[🌍") !== -1 || clean.indexOf("[🛡️") !== -1) return;
+    var colon = clean.indexOf(":");
+    var sender = colon > 0 ? clean.substring(0, colon).trim() : "Oyuncu";
+    var body = colon > 0 ? clean.substring(colon + 1).trim() : clean;
+    if (!isLikelyForeignMsg(body)) return;
+    var now = Date.now();
+    if (now - g_autoTrLastMs < 2500) return; // 2.5sn cooldown (API & spam koruması)
+    g_autoTrLastMs = now;
+    var sys = "If the message is already Turkish, reply ONLY with 'TR'. Otherwise translate it naturally into casual Turkish. Return ONLY the Turkish translation, no quotes or notes.";
+    FEW1N.aiAsk(sys, body, false, function (reply, err) {
+        if (!reply || reply.trim().toUpperCase() === "TR") return;
+        var entry = sender + ": " + reply.trim() + "  (orj: " + body.substring(0, 40) + ")";
+        g_autoTrLog.unshift(entry);
+        if (g_autoTrLog.length > 15) g_autoTrLog.pop();
+        FEW1N.log("🌍 [TR] " + sender + ": " + reply.trim());
+        FEW1N.alert("🌍 Çeviri (" + sender + ")", reply.trim() + "\n\nOrijinal: " + body);
+    });
+}
+
+if (FEW1N.onChatMessage) {
+    FEW1N.onChatMessage(handleIncomingChatForAutoTr);
+}
+
+if (_origAddTog || _origAddTogIn) {
+    var _trCur = addTogIn("💬", "auto_tr_chat", "🌍 Oto Yabancı Chat Çevirici (-> Türkçe)", "Odada Rusça/Arapça/İngilizce mesaj gelince otomatik Türkçeye çevirir", false, function (isOn) {
+        g_autoTrOn = !!isOn;
+        if (g_autoTrOn && !FEW1N.aiAsk) {
+            FEW1N.alert("⚠️ v123.0 Gerekli", "Canlı çevirici için v123.0 dylib kurulu olmalı.");
+        }
+    });
+    if (_trCur !== undefined) g_autoTrOn = !!_trCur;
+}
+
+addBtnIn("💬", "auto_tr_history", "📋 Son Çeviriler (Yabancı -> Türkçe Geçmişi)", "white", function () {
+    if (g_autoTrLog.length === 0) {
+        FEW1N.alert("📋 Son Çeviriler", "Henüz yabancı mesaj çevrilmedi.\n'🌍 Oto Yabancı Chat Çevirici' toggle'ını aç.");
+        return;
+    }
+    FEW1N.alert("📋 Son Çeviriler (" + g_autoTrLog.length + ")", g_autoTrLog.join("\n\n"));
+});
+
+// v5.9: Başlangıçta aktif JS işi yoksa native liveTick'i duraklat (0 boşta CPU/JSC geçişi)
 syncLiveTickActive();
 
