@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.3 — ANTİ-KICK FİX (2-ARG JOINROOM + VOTEKICK BAĞIŞIKLIĞI)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.4 — ANTİ-KICK + 0SN OYLAMA FİX + CANLI ODA TRAFİĞİ
 // ============================================================================
 
-FEW1N.setMeta("6.3", "🛡️ Anti-Kick v2 (2-Arg JoinRoom + Bağışıklık) + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4 (STP)");
+FEW1N.setMeta("6.4", "🛡️ Anti-Kick + 0sn Oylama Fix + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4 (STP)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn = true;
@@ -1820,6 +1820,10 @@ function tickAntiKickGuardian() {
                     if (vks && vks.length > 0) vk = vks[0];
                 }
                 if (vk && FEW1N.isAlive && FEW1N.isAlive(vk)) {
+                    // Oylama bekleme surelerini (60sn/180sn) surekli sifirla ki sen her zaman oylama acabil
+                    FEW1N.writeFloat(vk, 0x5C, -99999.0);
+                    FEW1N.writeFloat(vk, 0x60, -99999.0);
+
                     var isAct = (FEW1N.readInt(vk, 0x38) & 0xFF) !== 0;
                     var srvAct = (FEW1N.readInt(vk, 0x70) & 0xFF) !== 0;
                     var tgt = FEW1N.readInt(vk, 0x3C);
@@ -1918,25 +1922,6 @@ if (_origAddTog || _origAddTogIn) {
     });
     if (_akCur !== undefined) g_antiKickOtaOn = !!_akCur;
 }
-
-addBtnIn("🛡️", "vk_immunity_local", "🧱 Bu Odada VoteKick Bağışıklığı (Lokal Kilit)", "gold", function () {
-    var vk = null;
-    try { vk = FEW1N.invoke("", "", "VoteKick", "kyb", []); } catch (e) {}
-    if (!vk && FEW1N.findObjects) {
-        var vks = FEW1N.findObjects("", "VoteKick");
-        if (vks && vks.length > 0) vk = vks[0];
-    }
-    if (!vk) {
-        FEW1N.alert("⚠️ Bulunamadı", "Aktif odada VoteKick bileşeni bulunamadı.");
-        return;
-    }
-    try {
-        FEW1N.invoke("", "UnityEngine", "Object", "Destroy", [vk]);
-        FEW1N.alert("🧱 VoteKick Bağışıklığı Aktif!", "Bu odada cihazındaki VoteKick bileşeni kapatıldı — gelen VoteKickEndRPC artık seni odadan atamaz.");
-    } catch (e) {
-        FEW1N.alert("⚠️ Hata", "VoteKick bileşeni kapatılamadı: " + e);
-    }
-});
 
 addBtnIn("🛡️", "rejoin_last_room_ota", "🔄 Son Odaya Hemen Geri Gir (Tek Tık)", "cyan", function () {
     if (!g_akLastRoom || g_akLastRoom.length === 0) {
