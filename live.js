@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.2 — SÜPER ANTİ-KICK KALKANI + CANLI ODA TRAFİĞİ + DLSS 4
+// FEW1N LIVE OTA SCRIPT (live.js) v6.3 — ANTİ-KICK FİX (2-ARG JOINROOM + VOTEKICK BAĞIŞIKLIĞI)
 // ============================================================================
 
-FEW1N.setMeta("6.2", "🛡️ Süper Anti-Kick Kalkanı + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4 (STP) + 🚔 Animasyonlu Plaka");
+FEW1N.setMeta("6.3", "🛡️ Anti-Kick v2 (2-Arg JoinRoom + Bağışıklık) + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4 (STP)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn = true;
