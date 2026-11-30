@@ -12086,12 +12086,145 @@ static void few1n_triggerRowView(UIView *v) {
     [self reflowMenu];
 }
 
+// v128.2: Fav sekmesinde basili tutup yukari/asagi surukleyerek siralama
+static UIView *g_favDragView = nil;
+static NSString *g_favDragTitle = nil;
+static CGFloat g_favDragStartTouchY = 0;
+static CGFloat g_favDragOffsetY = 0;
+static BOOL g_favDidMove = NO;
+
 - (void)onRowLongPress:(UILongPressGestureRecognizer*)gr {
-    if (gr.state != UIGestureRecognizerStateBegan) return;
     UIView *v = gr.view;
     NSString *orig = few1n_viewOrigTitle(v);
     if (!orig.length) return;
     few1n_loadFavs();
+
+    // Fav sekmesinde (arama yokken): BASILI TUT + YUKARI/ASAGI SURUKLE SIRALA!
+    if (g_menuFilterMode == 1 && g_menuSearchQuery.length == 0) {
+        CGPoint loc = [gr locationInView:self.contentView];
+        if (gr.state == UIGestureRecognizerStateBegan) {
+            g_favDragView = v;
+            g_favDragTitle = orig;
+            g_favDragStartTouchY = loc.y;
+            g_favDragOffsetY = v.center.y - loc.y;
+            g_favDidMove = NO;
+            self.scrollView.scrollEnabled = NO;
+            [self.contentView bringSubviewToFront:v];
+            if (@available(iOS 10.0, *)) {
+                UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+                [h impactOccurred];
+            }
+            [UIView animateWithDuration:0.15 animations:^{
+                v.transform = CGAffineTransformMakeScale(1.03, 1.03);
+                v.alpha = 0.94;
+                v.layer.borderWidth = 2.0;
+                v.layer.borderColor = [UIColor colorWithRed:1.0 green:0.82 blue:0.2 alpha:0.95].CGColor;
+            }];
+            return;
+        }
+        if (gr.state == UIGestureRecognizerStateChanged && g_favDragView == v) {
+            if (fabs(loc.y - g_favDragStartTouchY) > 6.0) g_favDidMove = YES;
+            CGPoint c = v.center;
+            c.y = loc.y + g_favDragOffsetY;
+            v.center = c;
+
+            // Gorunur favori satirlari g_favTitles sirasina gore topla
+            NSMutableArray<UIView*> *visFavs = [NSMutableArray array];
+            for (UIView *sub in self.contentView.subviews) {
+                if (sub.hidden || sub.tag >= 900 || sub.tag == 88 || sub.tag == 9999) continue;
+                NSString *t = few1n_viewOrigTitle(sub);
+                if (t.length && [g_favTitles containsObject:t]) [visFavs addObject:sub];
+            }
+            [visFavs sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+                NSUInteger ia = [g_favTitles indexOfObject:few1n_viewOrigTitle(a)];
+                NSUInteger ib = [g_favTitles indexOfObject:few1n_viewOrigTitle(b)];
+                if (ia < ib) return NSOrderedAscending;
+                if (ia > ib) return NSOrderedDescending;
+                return NSOrderedSame;
+            }];
+
+            NSUInteger curPos = [visFavs indexOfObject:v];
+            if (curPos != NSNotFound) {
+                NSUInteger swapPos = NSNotFound;
+                if (curPos > 0 && v.center.y < visFavs[curPos - 1].center.y) {
+                    swapPos = curPos - 1;
+                } else if (curPos + 1 < visFavs.count && v.center.y > visFavs[curPos + 1].center.y) {
+                    swapPos = curPos + 1;
+                }
+                if (swapPos != NSNotFound) {
+                    UIView *other = visFavs[swapPos];
+                    NSString *otherTitle = few1n_viewOrigTitle(other);
+                    NSUInteger idxA = [g_favTitles indexOfObject:orig];
+                    NSUInteger idxB = [g_favTitles indexOfObject:otherTitle];
+                    if (idxA != NSNotFound && idxB != NSNotFound && idxA != idxB) {
+                        [g_favTitles exchangeObjectAtIndex:idxA withObjectAtIndex:idxB];
+                        few1n_saveFavs();
+                        // Diger satirlari yeni siraya yumusak kaydir (suruklenen haric)
+                        [visFavs exchangeObjectAtIndex:curPos withObjectAtIndex:swapPos];
+                        CGFloat yy = 6.0;
+                        [UIView animateWithDuration:0.14 animations:^{
+                            for (UIView *row in visFavs) {
+                                NSNumber *adv = objc_getAssociatedObject(row, "adv");
+                                CGFloat step = adv ? [adv floatValue] : (row.frame.size.height + 8.0);
+                                if (row != v) {
+                                    CGRect rf = row.frame; rf.origin.y = yy; row.frame = rf;
+                                }
+                                yy += step;
+                            }
+                        }];
+                        if (@available(iOS 10.0, *)) {
+                            UISelectionFeedbackGenerator *sel = [[UISelectionFeedbackGenerator alloc] init];
+                            [sel selectionChanged];
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if (gr.state == UIGestureRecognizerStateEnded || gr.state == UIGestureRecognizerStateCancelled || gr.state == UIGestureRecognizerStateFailed) {
+            self.scrollView.scrollEnabled = YES;
+            BOOL moved = g_favDidMove;
+            g_favDragView = nil;
+            g_favDragTitle = nil;
+            g_favDidMove = NO;
+            [UIView animateWithDuration:0.16 animations:^{
+                v.transform = CGAffineTransformIdentity;
+                v.alpha = 1.0;
+                v.layer.borderWidth = 1.0;
+                v.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.08].CGColor;
+            }];
+            [self reflowMenu];
+            if (moved) {
+                [self showToast:@"✅ Favori sırası kaydedildi"];
+            } else if (gr.state == UIGestureRecognizerStateEnded) {
+                // Hareket ettirmeden biraktiysa hizli islem menusu ac (yanlislikla silme yok!)
+                UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"⭐ Favori Sırası"
+                    message:orig preferredStyle:UIAlertControllerStyleActionSheet];
+                [ac addAction:[UIAlertAction actionWithTitle:@"⬆️ En Üste Al" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+                    [g_favTitles removeObject:orig];
+                    [g_favTitles insertObject:orig atIndex:0];
+                    few1n_saveFavs(); [self reflowMenu];
+                }]];
+                [ac addAction:[UIAlertAction actionWithTitle:@"⬇️ En Alta Al" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+                    [g_favTitles removeObject:orig];
+                    [g_favTitles addObject:orig];
+                    few1n_saveFavs(); [self reflowMenu];
+                }]];
+                [ac addAction:[UIAlertAction actionWithTitle:@"☆ Favorilerden Çıkar" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+                    [g_favTitles removeObject:orig];
+                    few1n_saveFavs(); [self reflowMenu];
+                    [self showToast:@"☆ Favorilerden çıkarıldı"];
+                }]];
+                [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+                [self present:ac];
+            }
+            return;
+        }
+        return;
+    }
+
+    // Diger sekmelerde: uzun bas -> Favorilere Ekle / Cikar
+    if (gr.state != UIGestureRecognizerStateBegan) return;
     BOOL added = NO;
     if ([g_favTitles containsObject:orig]) {
         [g_favTitles removeObject:orig];
@@ -12105,7 +12238,7 @@ static void few1n_triggerRowView(UIView *v) {
         UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
         [h impactOccurred];
     }
-    [self showToast:(added ? @"⭐ Favorilere eklendi! (F1 uzun bas = hızlı menü)" : @"☆ Favorilerden çıkarıldı")];
+    [self showToast:(added ? @"⭐ Favorilere eklendi! (⭐ Fav sekmesinde basılı tutup sürükleyebilirsin)" : @"☆ Favorilerden çıkarıldı")];
     [self reflowMenu];
 }
 
@@ -12365,7 +12498,7 @@ static void few1n_triggerRowView(UIView *v) {
         // v122: Her satira tek seferlik uzun-basma (Favori) + ⭐ rozeti bagla
         if (origR.length > 0 && !objc_getAssociatedObject(v, "favBound")) {
             UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onRowLongPress:)];
-            lp.minimumPressDuration = 0.45;
+            lp.minimumPressDuration = 0.35;
             [v addGestureRecognizer:lp];
             objc_setAssociatedObject(v, "favBound", @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
@@ -12421,6 +12554,29 @@ static void few1n_triggerRowView(UIView *v) {
         } else {
             v.hidden = YES;
         }
+    }
+    // v128.2: Fav sekmesinde gorunur satirlari g_favTitles ozel sirasina gore yeniden diz
+    if (g_menuFilterMode == 1 && g_menuSearchQuery.length == 0 && shownRows > 0) {
+        NSMutableArray<UIView*> *favRows = [NSMutableArray array];
+        for (UIView *sub in self.contentView.subviews) {
+            if (sub.hidden || sub.tag >= 900 || sub.tag == 88 || sub.tag == 9999) continue;
+            NSString *t = few1n_viewOrigTitle(sub);
+            if (t.length && [g_favTitles containsObject:t]) [favRows addObject:sub];
+        }
+        [favRows sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+            NSUInteger ia = [g_favTitles indexOfObject:few1n_viewOrigTitle(a)];
+            NSUInteger ib = [g_favTitles indexOfObject:few1n_viewOrigTitle(b)];
+            if (ia < ib) return NSOrderedAscending;
+            if (ia > ib) return NSOrderedDescending;
+            return NSOrderedSame;
+        }];
+        CGFloat fy = 6.0;
+        for (UIView *row in favRows) {
+            CGRect f = row.frame; f.origin.y = fy; row.frame = f;
+            NSNumber *adv = objc_getAssociatedObject(row, "adv");
+            fy += adv ? [adv floatValue] : (row.frame.size.height + 8.0);
+        }
+        yy = fy;
     }
     if (self.emptyHintLabel) {
         if (flatMode && shownRows == 0) {
