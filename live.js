@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.8 — TEMİZ ANTİ-VOTEKICK + 99 EVET + CANLI ODA TRAFİĞİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.9 — TEMİZ ANTİ-VOTEKICK + CANLI ODA TRAFİĞİ + DLSS 4
 // ============================================================================
 
-FEW1N.setMeta("6.8", "🛡️ Anti-VoteKick + 🗳️ 99 EVET + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4 (STP)");
+FEW1N.setMeta("6.9", "🛡️ Anti-VoteKick + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4 (STP) + 🚔 Animasyonlu Plaka");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1881,64 +1881,6 @@ if (_origAddTog || _origAddTogIn) {
     if (_akCur !== undefined) g_antiKickOtaOn = !!_akCur;
 }
 
-addBtnIn("🛡️", "my_votekick_99_ota", "🗳️ Sadece Benim Oylamam 99 EVET (Seç & Başlat — OTA)", "gold", function () {
-    if (!FEW1N.pickPlayer) {
-        FEW1N.alert("⚠️ Hata", "pickPlayer bulunamadı.");
-        return;
-    }
-    FEW1N.pickPlayer("🗳️ Kime 99 EVET Oylama Başlatacaksın?", function (act, nm) {
-        var vk = getVoteKickInst();
-        var ply = getRoomPlayerHandle(act);
-        if (!vk || !ply) {
-            FEW1N.alert("⚠️ Bulunamadı", "VoteKick veya hedef oyuncu bulunamadı (odada olmalısın).");
-            return;
-        }
-        try {
-            if (FEW1N.claimMaster) FEW1N.claimMaster();
-            FEW1N.writeFloat(vk, 0x5C, -99999.0);
-            FEW1N.writeFloat(vk, 0x60, -99999.0);
-            FEW1N.invoke(vk, "", "VoteKick", "mkw", [ply]);
-            var vid = FEW1N.readInt(vk, 0x54);
-            if (vid <= 0) vid = FEW1N.readInt(vk, 0x74);
-            if (vid <= 0) vid = 1;
-            var endTs = FEW1N.readInt(vk, 0x58);
-            if (endTs <= 0) endTs = 30000;
-            if (FEW1N.writeBool) {
-                FEW1N.writeBool(vk, 0x38, true);
-                FEW1N.writeBool(vk, 0x70, true);
-            }
-            FEW1N.writeInt(vk, 0x3C, act);
-            FEW1N.writeInt(vk, 0x74, vid);
-            FEW1N.writeInt(vk, 0x78, act);
-            FEW1N.writeInt(vk, 0x40, 99);
-            FEW1N.writeInt(vk, 0x44, 0);
-            FEW1N.writeInt(vk, 0x48, 99);
-            FEW1N.writeInt(vk, 0x50, FEW1N.readInt(vk, 0x50) + 1);
-            FEW1N.writeInt(vk, 0x58, endTs);
-            if (FEW1N.sendRPC) {
-                FEW1N.sendRPC(vk, "VoteKickStateRPC", 0, [
-                    { t: "i", v: vid },
-                    { t: "i", v: act },
-                    { t: "i", v: endTs },
-                    { t: "i", v: 99 },
-                    { t: "i", v: 0 },
-                    { t: "i", v: 99 }
-                ]);
-                FEW1N.sendRPC(vk, "VoteKickCastRPC", 0, [
-                    { t: "i", v: vid },
-                    { t: "b", v: true }
-                ]);
-            }
-            try { FEW1N.invoke(vk, "", "VoteKick", "mkx", [true]); } catch (e) {}
-            try { FEW1N.invoke(vk, "", "VoteKick", "mkz", [endTs]); } catch (e) {}
-            try { FEW1N.invoke(vk, "", "VoteKick", "mla", []); } catch (e) {}
-            FEW1N.alert("🗳️ 99 EVET Gönderildi", (nm || ("#" + act)) + " için 99 EVET oylama başlatıldı!");
-        } catch (e) {
-            FEW1N.alert("⚠️ Hata", String(e));
-        }
-    });
-});
-
-// v6.5: Aktif JS işleri varsa native liveTick'i açık tut
+// v6.9: Aktif JS işleri varsa native liveTick'i açık tut
 syncLiveTickActive();
 
