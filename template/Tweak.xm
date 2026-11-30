@@ -8928,74 +8928,7 @@ static void few1n_liveSetupContext(void) {
         return few1n_physicsRaycast(o, d, (float)maxDist) ? YES : NO;
     };
 
-    // 2) Dinamik HUD / Overlay Cizim Motoru (keyed UILabel widget'lari)
-    static NSMutableDictionary<NSString*, UILabel*> *s_otaHuds = nil;
-    if (!s_otaHuds) s_otaHuds = [NSMutableDictionary new];
-    UIColor* (^parseHexColor)(NSString*, UIColor*) = ^UIColor*(NSString *hex, UIColor *defCol) {
-        if (![hex isKindOfClass:[NSString class]] || hex.length < 6) return defCol;
-        NSString *clean = [hex stringByReplacingOccurrencesOfString:@"#" withString:@""];
-        unsigned int val = 0;
-        [[NSScanner scannerWithString:clean] scanHexInt:&val];
-        if (clean.length == 8) {
-            return [UIColor colorWithRed:((val >> 24) & 0xFF)/255.0
-                                   green:((val >> 16) & 0xFF)/255.0
-                                    blue:((val >>  8) & 0xFF)/255.0
-                                   alpha:(val & 0xFF)/255.0];
-        }
-        return [UIColor colorWithRed:((val >> 16) & 0xFF)/255.0
-                               green:((val >>  8) & 0xFF)/255.0
-                                blue:(val & 0xFF)/255.0
-                               alpha:0.82];
-    };
-    api[@"showHUD"] = ^(NSString *hudId, NSString *text, double x, double y, double w, double h, NSString *bgHex, NSString *txtHex) {
-        if (!hudId.length) return;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            UIWindow *win = nil;
-            for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
-                if ([sc isKindOfClass:[UIWindowScene class]]) {
-                    for (UIWindow *ww in ((UIWindowScene*)sc).windows) {
-                        if (ww.isKeyWindow) { win = ww; break; }
-                    }
-                }
-                if (win) break;
-            }
-            if (!win) win = UIApplication.sharedApplication.windows.firstObject;
-            if (!win) return;
-            UILabel *lbl = s_otaHuds[hudId];
-            if (!lbl) {
-                lbl = [[UILabel alloc] initWithFrame:CGRectMake(x, y, w > 20 ? w : 180, h > 16 ? h : 36)];
-                lbl.userInteractionEnabled = NO;
-                lbl.numberOfLines = 0;
-                lbl.textAlignment = NSTextAlignmentCenter;
-                lbl.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightBold];
-                lbl.layer.cornerRadius = 10.0;
-                lbl.layer.masksToBounds = YES;
-                lbl.layer.borderWidth = 1.0;
-                lbl.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
-                s_otaHuds[hudId] = lbl;
-            }
-            if (lbl.superview != win) [win addSubview:lbl];
-            lbl.frame = CGRectMake(x, y, w > 20 ? w : 180, h > 16 ? h : 36);
-            lbl.backgroundColor = parseHexColor(bgHex, [UIColor colorWithWhite:0.05 alpha:0.78]);
-            lbl.textColor = parseHexColor(txtHex, [UIColor whiteColor]);
-            lbl.text = text ?: @"";
-            lbl.hidden = NO;
-            [win bringSubviewToFront:lbl];
-        });
-    };
-    api[@"hideHUD"] = ^(NSString *hudId) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!hudId.length || [hudId isEqualToString:@"*"]) {
-                for (UILabel *l in s_otaHuds.allValues) [l removeFromSuperview];
-                [s_otaHuds removeAllObjects];
-            } else {
-                UILabel *l = s_otaHuds[hudId];
-                if (l) { [l removeFromSuperview]; [s_otaHuds removeObjectForKey:hudId]; }
-            }
-        });
-    };
-
-    // 3) Genel Async HTTP Fetch (Dis API, ceviri, webhook, bulut config)
+    // 2) Genel Async HTTP Fetch (Dis API, ceviri, webhook, bulut config)
     api[@"httpFetch"] = ^(NSString *urlStr, NSString *method, NSString *body, NSDictionary *headers, JSValue *cb) {
         if (!urlStr.length) return;
         NSURL *url = [NSURL URLWithString:urlStr];
