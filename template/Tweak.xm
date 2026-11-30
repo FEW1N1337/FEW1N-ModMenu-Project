@@ -10622,6 +10622,7 @@ static UIViewController* few1n_topVC(void) {
     // v121 FPS/ISINMA: sonsuz 'pulse' animasyonu KALDIRILDI. Menu KAPALIYKEN bile her VSync'te
     // (60-120Hz) offscreen golge + blur render ettirip Metal direct-scanout'u bozuyordu.
     CAGradientLayer *fg = [CAGradientLayer layer];
+    fg.name = @"few1n_fg";
     fg.frame = self.fab.bounds; fg.cornerRadius = 28;
     fg.colors = @[(id)C_CYAN.CGColor, (id)C_ACCENT.CGColor];
     fg.startPoint = CGPointMake(0,0); fg.endPoint = CGPointMake(1,1);
@@ -10662,8 +10663,10 @@ static UIViewController* few1n_topVC(void) {
 
     // HEADER - canli mavi baslik bandi (beyaz metin uzerinde parlar)
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0,0,pw,64)];
+    header.tag = 9200;
     header.backgroundColor = [UIColor colorWithRed:0.07 green:0.09 blue:0.15 alpha:1.0];
     CAGradientLayer *hgrad = [CAGradientLayer layer];
+    hgrad.name = @"few1n_hgrad";
     hgrad.frame = CGRectMake(0,0,pw,64);
     hgrad.colors = @[(id)[UIColor colorWithRed:0.10 green:0.16 blue:0.30 alpha:1.0].CGColor,
                      (id)[UIColor colorWithRed:0.05 green:0.07 blue:0.13 alpha:1.0].CGColor];
@@ -10671,6 +10674,7 @@ static UIViewController* few1n_topVC(void) {
     [header.layer insertSublayer:hgrad atIndex:0];
     // alt kenara ince neon cizgi (header ile içeriği ayirir)
     CALayer *hline = [CALayer layer];
+    hline.name = @"few1n_hline";
     hline.frame = CGRectMake(0,63,pw,1);
     hline.backgroundColor = [UIColor colorWithRed:0.0 green:0.90 blue:1.0 alpha:0.45].CGColor;
     [header.layer addSublayer:hline];
@@ -11136,6 +11140,9 @@ static UIViewController* few1n_topVC(void) {
     // 11) ⚙️ OTA SİSTEM & GELİŞTİRİCİ
     // ========================================================================
     y = [self header:@"⚙️  OTA SİSTEM & GELİŞTİRİCİ" atY:y];
+    y = [self actionRow:@"🔴  Tüm Aktif Özellikleri Kapat (Tek Tık)" color:C_RED atY:y action:@selector(turnOffAllActive)];
+    y = [self actionRow:@"🎨  Menü Teması & F1 Buton Ayarı" color:C_CYAN atY:y action:@selector(pickMenuTheme)];
+    y = [self actionRow:@"🔄  Ayarları Yedekle / Sıfırla" color:C_GOLD atY:y action:@selector(backupOrResetSettings)];
     y = [self actionRow:@"🔄  Canlı Scripti İndir & Çalıştır (0sn GitHub API)" color:C_ON atY:y action:@selector(liveFetchNow)];
     y = [self actionRow:@"⚡  Canlı Aksiyonları Aç (Ekstra Menü)" color:C_GOLD atY:y action:@selector(liveOpenActions)];
     y = [self actionRow:@"🧪  Hızlı JS Kodu Çalıştır (Manuel)" color:C_CYAN atY:y action:@selector(liveRunManualJs)];
@@ -11180,6 +11187,7 @@ static UIViewController* few1n_topVC(void) {
     for (int i = 0; i < 24; i++) g_secOpen[i] = false;  // TUM BOLUMLER VARSAYILAN KAPALI (tiklayinca acilir)
     [self refreshUI];      // Once dinamik buton basliklarini (plateBtn/moneyBtn) doldur
     [self reflowMenu];     // ACCORDION: bolumleri katla/ac
+    [self applySavedMenuTheme]; // v124: kayitli menu temasi + F1 seffaflik
     [w addSubview:self.panel];
 
     if (tickTimer) { [tickTimer invalidate]; tickTimer = nil; }
@@ -11447,10 +11455,180 @@ static void few1n_triggerRowView(UIView *v) {
             few1n_triggerRowView(match);
         }]];
     }
+    [ac addAction:[UIAlertAction actionWithTitle:@"🔴 Tüm Aktifleri Kapat" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        [self turnOffAllActive];
+    }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"📂 Tam Menüyü Aç" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         if (self.panel.hidden) [self toggle];
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"Kapat" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:ac];
+}
+
+// ============================================================================
+// v124: 🔴 TÜM AKTİFLERİ KAPAT + 🎨 5 MENÜ TEMASI & F1 AYARI + 🔄 YEDEKLE/SIFIRLA
+// ============================================================================
+- (void)turnOffAllActive {
+    int closed = 0;
+    NSArray<UIView*> *views = [self.contentView.subviews copy];
+    for (UIView *v in views) {
+        if (v.tag == 5999 || (v.tag >= 5000 && v.tag < 6000)) continue;
+        if (few1n_isRowActive(v)) {
+            few1n_triggerRowView(v);
+            closed++;
+        }
+    }
+    [self refreshUI];
+    [self reflowMenu];
+    if (closed > 0) {
+        [self showToast:[NSString stringWithFormat:@"🔴 %d aktif özellik kapatıldı!", closed]];
+    } else {
+        [self showToast:@"ℹ️ Zaten açık özellik yok"];
+    }
+}
+
+- (void)applySavedMenuTheme {
+    NSInteger tid = [[NSUserDefaults standardUserDefaults] integerForKey:@"few1n_theme_id"];
+    float fabAlpha = [[NSUserDefaults standardUserDefaults] floatForKey:@"few1n_fab_alpha"];
+    if (fabAlpha < 0.25f || fabAlpha > 1.0f) fabAlpha = 1.0f;
+    UIColor *p1 = C_CYAN, *p2 = C_ACCENT;
+    UIColor *h1 = [UIColor colorWithRed:0.10 green:0.16 blue:0.30 alpha:1.0];
+    UIColor *h2 = [UIColor colorWithRed:0.05 green:0.07 blue:0.13 alpha:1.0];
+    if (tid == 1) { // Kirmizi Spor
+        p1 = [UIColor colorWithRed:1.0 green:0.20 blue:0.30 alpha:1.0];
+        p2 = [UIColor colorWithRed:0.65 green:0.05 blue:0.15 alpha:1.0];
+        h1 = [UIColor colorWithRed:0.28 green:0.06 blue:0.10 alpha:1.0];
+        h2 = [UIColor colorWithRed:0.10 green:0.04 blue:0.06 alpha:1.0];
+    } else if (tid == 2) { // Altin VIP
+        p1 = [UIColor colorWithRed:1.0 green:0.80 blue:0.18 alpha:1.0];
+        p2 = [UIColor colorWithRed:0.78 green:0.48 blue:0.05 alpha:1.0];
+        h1 = [UIColor colorWithRed:0.26 green:0.20 blue:0.06 alpha:1.0];
+        h2 = [UIColor colorWithRed:0.10 green:0.08 blue:0.04 alpha:1.0];
+    } else if (tid == 3) { // Neon Mor
+        p1 = [UIColor colorWithRed:0.78 green:0.30 blue:1.0 alpha:1.0];
+        p2 = [UIColor colorWithRed:0.42 green:0.10 blue:0.85 alpha:1.0];
+        h1 = [UIColor colorWithRed:0.20 green:0.08 blue:0.30 alpha:1.0];
+        h2 = [UIColor colorWithRed:0.08 green:0.04 blue:0.14 alpha:1.0];
+    } else if (tid == 4) { // Mat Siyah
+        p1 = [UIColor colorWithWhite:0.32 alpha:1.0];
+        p2 = [UIColor colorWithWhite:0.14 alpha:1.0];
+        h1 = [UIColor colorWithWhite:0.12 alpha:1.0];
+        h2 = [UIColor colorWithWhite:0.06 alpha:1.0];
+    }
+    if (self.fab) {
+        self.fab.alpha = fabAlpha;
+        self.fab.layer.shadowColor = p1.CGColor;
+        for (CALayer *ly in self.fab.layer.sublayers) {
+            if ([ly.name isEqualToString:@"few1n_fg"] && [ly isKindOfClass:[CAGradientLayer class]]) {
+                ((CAGradientLayer*)ly).colors = @[(id)p1.CGColor, (id)p2.CGColor];
+            }
+        }
+    }
+    if (self.panel) {
+        self.panel.layer.borderColor = [p1 colorWithAlphaComponent:0.40].CGColor;
+        UIView *hdr = [self.panel viewWithTag:9200];
+        if (hdr) {
+            for (CALayer *ly in hdr.layer.sublayers) {
+                if ([ly.name isEqualToString:@"few1n_hgrad"] && [ly isKindOfClass:[CAGradientLayer class]]) {
+                    ((CAGradientLayer*)ly).colors = @[(id)h1.CGColor, (id)h2.CGColor];
+                } else if ([ly.name isEqualToString:@"few1n_hline"]) {
+                    ly.backgroundColor = [p1 colorWithAlphaComponent:0.55].CGColor;
+                }
+            }
+        }
+    }
+}
+
+- (void)pickMenuTheme {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"🎨 Menü Teması & F1 Buton"
+        message:@"Tema veya F1 buton şeffaflığını seç:" preferredStyle:UIAlertControllerStyleActionSheet];
+    if (ac.popoverPresentationController) {
+        ac.popoverPresentationController.sourceView = self.panel;
+        ac.popoverPresentationController.sourceRect = CGRectMake(self.panel.bounds.size.width/2, 120, 1, 1);
+    }
+    NSArray *themes = @[@"💠 Neon Siyan (Varsayılan)", @"🔥 Kırmızı Spor", @"👑 Altın VIP", @"💜 Neon Mor", @"🖤 Mat Siyah (Minimal)"];
+    for (NSInteger i = 0; i < (NSInteger)themes.count; i++) {
+        [ac addAction:[UIAlertAction actionWithTitle:themes[i] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [[NSUserDefaults standardUserDefaults] setInteger:i forKey:@"few1n_theme_id"];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            [self applySavedMenuTheme];
+            [self showToast:[NSString stringWithFormat:@"🎨 Tema: %@", themes[i]]];
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:@"👁️ F1 Buton Şeffaflık: %100" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [[NSUserDefaults standardUserDefaults] setFloat:1.0f forKey:@"few1n_fab_alpha"];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        [self applySavedMenuTheme];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"👁️ F1 Buton Şeffaflık: %65" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [[NSUserDefaults standardUserDefaults] setFloat:0.65f forKey:@"few1n_fab_alpha"];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        [self applySavedMenuTheme];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"👁️ F1 Buton Şeffaflık: %35 (Gizli)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [[NSUserDefaults standardUserDefaults] setFloat:0.35f forKey:@"few1n_fab_alpha"];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        [self applySavedMenuTheme];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:ac];
+}
+
+- (void)backupOrResetSettings {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"🔄 Ayarları Yedekle / Sıfırla"
+        message:@"Favori listeni kopyalayabilir, yedekten geri yükleyebilir veya menü tercihlerini sıfırlayabilirsin."
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    if (ac.popoverPresentationController) {
+        ac.popoverPresentationController.sourceView = self.panel;
+        ac.popoverPresentationController.sourceRect = CGRectMake(self.panel.bounds.size.width/2, 120, 1, 1);
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:@"📋 Favorileri Panoya Kopyala (Yedekle)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        few1n_loadFavs();
+        NSData *jd = [NSJSONSerialization dataWithJSONObject:(g_favTitles ?: @[]) options:0 error:nil];
+        NSString *s = jd ? [[NSString alloc] initWithData:jd encoding:NSUTF8StringEncoding] : @"[]";
+        [UIPasteboard generalPasteboard].string = s;
+        [self v15Alert:@"📋 Yedek Kopyalandı" msg:[NSString stringWithFormat:@"%lu favori panoya kopyalandı! Notlara yapıştırıp saklayabilirsin.", (unsigned long)g_favTitles.count]];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"📥 Yedekten Favori Yükle" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"📥 Favori Yedeğini Yapıştır"
+            message:@"Daha önce kopyaladığın JSON yedek metnini yapıştır:" preferredStyle:UIAlertControllerStyleAlert];
+        [al addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+            tf.placeholder = @"[\"...\"]";
+            NSString *pb = [UIPasteboard generalPasteboard].string;
+            if (pb.length > 2 && [pb hasPrefix:@"["]) tf.text = pb;
+        }];
+        [al addAction:[UIAlertAction actionWithTitle:@"Yükle" style:UIAlertActionStyleDefault handler:^(UIAlertAction *b) {
+            NSString *txt = al.textFields.firstObject.text ?: @"";
+            NSData *d = [txt dataUsingEncoding:NSUTF8StringEncoding];
+            id arr = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+            if ([arr isKindOfClass:[NSArray class]]) {
+                few1n_loadFavs();
+                [g_favTitles removeAllObjects];
+                for (id it in (NSArray*)arr) if ([it isKindOfClass:[NSString class]] && ((NSString*)it).length) [g_favTitles addObject:it];
+                few1n_saveFavs();
+                [self reflowMenu];
+                [self showToast:[NSString stringWithFormat:@"✅ %lu favori yüklendi!", (unsigned long)g_favTitles.count]];
+            } else {
+                [self v15Alert:@"⚠️ Geçersiz Yedek" msg:@"Geçerli bir JSON favori listesi bulunamadı."];
+            }
+        }]];
+        [al addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+        [self present:al];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"🗑️ Tüm Favorileri & Temayı Sıfırla" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        few1n_loadFavs();
+        [g_favTitles removeAllObjects];
+        few1n_saveFavs();
+        [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"few1n_theme_id"];
+        [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"few1n_fab_alpha"];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        g_menuFilterMode = 0;
+        g_menuSearchQuery = @"";
+        [self applySavedMenuTheme];
+        [self reflowMenu];
+        [self showToast:@"🗑️ Favoriler & tema sıfırlandı!"];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
     [self present:ac];
 }
 
