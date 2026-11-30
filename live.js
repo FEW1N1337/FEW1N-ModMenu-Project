@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.5 — SADECE BENİM OYLAMAM 99 EVET + ANTİ-KICK + ODA TRAFİĞİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.6 — 99 EVET OYLAMA FİX (mkz + endTs) + ANTİ-KICK
 // ============================================================================
 
-FEW1N.setMeta("6.5", "🗳️ Sadece Benim Oylamam 99 EVET + 🛡️ Anti-Kick + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4");
+FEW1N.setMeta("6.6", "🗳️ 99 EVET Oylama Fix + 🛡️ Anti-Kick + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn = true;
@@ -1957,15 +1957,25 @@ addBtnIn("🛡️", "my_votekick_99_ota", "🗳️ Sadece Benim Oylamam 99 EVET 
             var vid = FEW1N.readInt(vk, 0x54);
             if (vid <= 0) vid = FEW1N.readInt(vk, 0x74);
             if (vid <= 0) vid = 1;
+            var endTs = FEW1N.readInt(vk, 0x58);
+            if (endTs <= 0) endTs = 30000;
+            if (FEW1N.writeBool) {
+                FEW1N.writeBool(vk, 0x38, true);
+                FEW1N.writeBool(vk, 0x70, true);
+            }
             FEW1N.writeInt(vk, 0x3C, act);
+            FEW1N.writeInt(vk, 0x74, vid);
             FEW1N.writeInt(vk, 0x78, act);
             FEW1N.writeInt(vk, 0x40, 99);
             FEW1N.writeInt(vk, 0x44, 0);
+            FEW1N.writeInt(vk, 0x48, 99);
+            FEW1N.writeInt(vk, 0x50, FEW1N.readInt(vk, 0x50) + 1);
+            FEW1N.writeInt(vk, 0x58, endTs);
             if (FEW1N.sendRPC) {
                 FEW1N.sendRPC(vk, "VoteKickStateRPC", 0, [
                     { t: "i", v: vid },
                     { t: "i", v: act },
-                    { t: "i", v: 0 },
+                    { t: "i", v: endTs },
                     { t: "i", v: 99 },
                     { t: "i", v: 0 },
                     { t: "i", v: 99 }
@@ -1976,8 +1986,9 @@ addBtnIn("🛡️", "my_votekick_99_ota", "🗳️ Sadece Benim Oylamam 99 EVET 
                 ]);
             }
             try { FEW1N.invoke(vk, "", "VoteKick", "mkx", [true]); } catch (e) {}
+            try { FEW1N.invoke(vk, "", "VoteKick", "mkz", [endTs]); } catch (e) {}
             try { FEW1N.invoke(vk, "", "VoteKick", "mla", []); } catch (e) {}
-            FEW1N.alert("🗳️ 99 EVET Gönderildi", (nm || ("#" + act)) + " için sadece senin seçtiğin 99 EVET oylama başlatıldı!");
+            FEW1N.alert("🗳️ 99 EVET Gönderildi", (nm || ("#" + act)) + " için 99 EVET oylama başlatıldı!");
         } catch (e) {
             FEW1N.alert("⚠️ Hata", String(e));
         }
