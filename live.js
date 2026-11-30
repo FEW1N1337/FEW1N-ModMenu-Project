@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.9 — TEMİZ ANTİ-VOTEKICK + CANLI ODA TRAFİĞİ + DLSS 4
+// FEW1N LIVE OTA SCRIPT (live.js) v6.10 — OTO BAN KİŞİ SEÇ FİX + ANTİ-VOTEKICK + ODA TRAFİĞİ
 // ============================================================================
 
-FEW1N.setMeta("6.9", "🛡️ Anti-VoteKick + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4 (STP) + 🚔 Animasyonlu Plaka");
+FEW1N.setMeta("6.10", "🚫 Oto Ban Kişi Seç Fix + 🛡️ Anti-VoteKick + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -755,27 +755,47 @@ function scanAndVoteKickBanned() {
 }
 
 addBtnIn("🛡️", "perm_ban_pick", "🚫 Kalıcı Banla + Oylama Gönder (Kişi Seç)", "red", function () {
+    if (!FEW1N.pickPlayer) {
+        FEW1N.alert("⚠️ Hata", "pickPlayer köprüsü bulunamadı.");
+        return;
+    }
     FEW1N.pickPlayer("🚫 Kimi Kalıcı Banlayıp Oylama Göndereceksin?", function (act, nm) {
-        var plyH = getRoomPlayerHandle(act);
-        var uid = getPlayerUserId(plyH);
-        var fp = getActorCarFingerprint(act);
-        addPermBanEntry(nm, uid, fp);
-        var sent = sendVoteKickToActor(act, nm, "ManuelBan");
-        FEW1N.alert(
-            "🚫 4 Katmanlı Kalıcı Ban!",
-            "Oyuncu: " + nm +
-            "\n• UserId: " + (uid || "(odada gizli)") +
-            "\n• Plaka İzi: " + (fp.plate || "(yok/standart)") +
-            "\n• Araç İzi: " + (fp.carSig ? fp.vName + " ✓" : "(yok)") +
-            "\n• VoteKick Oylaması: " + (sent ? "GÖNDERİLDİ ✓" : "Girdiğinde otomatik gönderilecek") +
-            "\n\nİsmini değiştirse bile UserId, Plaka veya Araç izinden yakalanıp yeni ismi de banlanır!"
-        );
+        try {
+            var uid = "";
+            var fp = { vName: "", plate: "", carSig: "" };
+            try {
+                var plyH = getRoomPlayerHandle(act);
+                uid = getPlayerUserId(plyH) || "";
+            } catch (e1) {}
+            try {
+                var f = getActorCarFingerprint(act);
+                if (f) fp = f;
+            } catch (e2) {}
+            addPermBanEntry(nm || ("Oyuncu #" + act), uid, fp);
+            g_autoBanVkOn = true;
+            g_scannedActors = {};
+            syncLiveTickActive();
+            var sent = false;
+            try { sent = sendVoteKickToActor(act, nm, "ManuelBan"); } catch (e3) {}
+            FEW1N.alert(
+                "🚫 4 Katmanlı Kalıcı Ban!",
+                "Oyuncu: " + (nm || ("#" + act)) +
+                "\n• UserId: " + (uid || "(odada gizli)") +
+                "\n• Plaka İzi: " + (fp.plate || "(yok/standart)") +
+                "\n• Araç İzi: " + (fp.carSig ? fp.vName + " ✓" : "(yok)") +
+                "\n• VoteKick Oylaması: " + (sent ? "GÖNDERİLDİ ✓" : "Girdiğinde otomatik gönderilecek") +
+                "\n• Oto Ban Takibi: AÇIK ✓"
+            );
+        } catch (err) {
+            FEW1N.alert("⚠️ Oto Ban Hatası", String(err));
+        }
     });
 });
 
 if (_origAddTog || _origAddTogIn) {
     var _abCur = addTogIn("🛡️", "auto_ban_votekick", "🗳️ Oto Ban-VoteKick (ID + Nick + Plaka + Araç)", "Banlı kişi isim değiştirse bile ID/Plaka/Araç izinden tanıyıp otomatik VoteKick atar", false, function (isOn) {
         g_autoBanVkOn = !!isOn;
+        syncLiveTickActive();
         if (g_autoBanVkOn) { g_scannedActors = {}; scanAndVoteKickBanned(); }
     });
     if (_abCur !== undefined) g_autoBanVkOn = !!_abCur;
