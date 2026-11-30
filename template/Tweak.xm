@@ -178,6 +178,17 @@ static int   g_hdrPaintType            = 0;         // 0=Gloss,1=Metalik,2=Mat,3
 static bool  g_hdrAlsoRims             = true;
 static bool isCruiseEnabled = false;    // hiz sabitleyici (cruise control)
 static float cruiseSpeedKmh = 180.0f;   // hedef sabit hiz (km/h)
+// v125.0: Raycast AI Otopilot / Otomatik Makas + Trafik Senkron Temizleyici
+static bool  isAutopilotEnabled = false;
+static float g_autopilotSpeedKmh = 220.0f;
+static int   g_autopilotMode = 1;       // 0=Guvenli, 1=Normal Makas, 2=Agresif Makas
+static float g_apSmoothSteer = 0.0f;
+static int   g_apSteerDir = 0;
+static int   g_apCommitTicks = 0;
+static int   g_apAltDir = 1;
+static bool  isAutoTrafficSyncClear = false;
+static void* g_mPhysicsRaycast3 = NULL;
+static bool  g_physicsRaycastResolved = false;
 static void* g_rb = NULL;               // arabanin Rigidbody'si (h_driveMove'da yakalanir)
 static bool isAsciiAnimEnabled = false; // ASCII animasyon spam
 static int  asciiAnimIndex = 0;         // hangi animasyon
@@ -6226,6 +6237,244 @@ static bool few1n_syncClearTraffic(void) {
     return false;
 }
 
+// v125.0: Trafik Senkron Temizleyici — HR_PhotonHandler.DisableTrafficvehicleRPC(viewID)
+// Odadaki aktif HR_TrafficCar araclarinin PhotonView viewID'lerini toplayip RpcTarget.All ile kapatir.
+static int few1n_syncDisableTrafficByRPC(void) {
+    if (!g_mFindObjectsPlural || !i_runtime_invoke || !mbp_getPhotonView) return 0;
+    void* tcType = g_hrTrafficCarTypeObj;
+    if (!tcType) {
+        void* tcCls = few1n_classAnyImage("", "HR_TrafficCar");
+        if (tcCls) tcType = few1n_typeObjOf(tcCls);
+    }
+    if (!tcType) return 0;
+
+    void* phCls = few1n_classAnyImage("", "HR_PhotonHandler");
+    void* phInst = g_hrPhotonHandlerTypeObj ? few1n_findByType(g_hrPhotonHandlerTypeObj) : NULL;
+    if (!ptrOk(phInst) && phCls) {
+        void* phType = few1n_typeObjOf(phCls);
+        if (phType) phInst = few1n_findByType(phType);
+    }
+    void* phPv = ptrOk(phInst) ? mbp_getPhotonView(phInst) : NULL;
+
+    void* pvCls = few1n_classAnyImage("Photon.Pun", "PhotonView");
+    if (!pvCls) pvCls = few1n_classAnyImage("", "PhotonView");
+    void* objCls = few1n_classAnyImage("System", "Object");
+    void* intCls = few1n_classAnyImage("System", "Int32");
+    void* mRPC = NULL;
+    if (pvCls && ptrOk(phPv) && i_array_new && i_value_box && objCls && intCls) {
+        const char* prm[3] = { "String", "RpcTarget", "Object[]" };
+        mRPC = few1n_methodBySig(pvCls, "Void", prm, 3, 0);
+    }
+    void* mDirectDisable = (phCls && i_class_get_method_from_name)
+        ? i_class_get_method_from_name(phCls, "DisableTrafficvehicleRPC", 1) : NULL;
+
+    int disabled = 0;
+    @try {
+        void* a[1] = { tcType };
+        void* arr = few1n_safeInvoke(g_mFindObjectsPlural, NULL, a);
+        if (!ptrOk(arr)) return 0;
+        int n = few1n_rdI32(arr, 0x18, 0);
+        if (n <= 0) return 0;
+        if (n > 80) n = 80;
+
+        void* rpcName = mRPC ? mkStr(@"DisableTrafficvehicleRPC") : NULL;
+        int all = 0; // RpcTarget.All
+        for (int i = 0; i < n; i++) {
+            void* tc = few1n_rdPtr(arr, 0x20 + (size_t)i * 8);
+            if (!unityAlive(tc)) continue;
+            void* tcPv = mbp_getPhotonView(tc);
+            int vid = ptrOk(tcPv) ? few1n_viewIDOf(tcPv) : 0;
+            if (vid <= 0) continue;
+
+            bool sent = false;
+            if (mRPC && ptrOk(phPv) && rpcName) {
+                void* oArr = i_array_new(objCls, 1);
+                if (ptrOk(oArr)) {
+                    int v = vid;
+                    *(void**)((uintptr_t)oArr + 0x20) = i_value_box(intCls, &v);
+                    void* args[3] = { rpcName, &all, oArr };
+                    bool crashed = false;
+                    few1n_guardedInvoke(mRPC, phPv, args, &crashed);
+                    if (!crashed) sent = true;
+                }
+            } else if (mDirectDisable && ptrOk(phInst)) {
+                int v = vid;
+                void* args[1] = { &v };
+                bool crashed = false;
+                few1n_guardedInvoke(mDirectDisable, phInst, args, &crashed);
+                if (!crashed) sent = true;
+            }
+            if (sent) disabled++;
+        }
+    } @catch (...) {}
+    return disabled;
+}
+
+static bool few1n_syncClearTrafficFull(int *outRpcDisabled, bool *outPoolCleared) {
+    int rpcCnt = few1n_syncDisableTrafficByRPC();
+    bool poolOk = few1n_syncClearTraffic();
+    if (outRpcDisabled) *outRpcDisabled = rpcCnt;
+    if (outPoolCleared) *outPoolCleared = poolOk;
+    if (rpcCnt > 0 || poolOk) {
+        FLog([NSString stringWithFormat:@"🧹 Trafik Senkron Temizleyici: DisableTrafficvehicleRPC=%d, SimpleClearRPC=%d", rpcCnt, (int)poolOk]);
+        return true;
+    }
+    return false;
+}
+
+// v125.0: UnityEngine.Physics.Raycast(Vector3 origin, Vector3 direction, float maxDistance)
+static bool few1n_physicsRaycast(Vec3 origin, Vec3 dir, float maxDist) {
+    if (!g_physicsRaycastResolved) {
+        g_physicsRaycastResolved = true;
+        void* physCls = few1n_classAnyImage("UnityEngine", "Physics");
+        if (physCls) {
+            const char* prm[3] = { "Vector3", "Vector3", "Single" };
+            g_mPhysicsRaycast3 = few1n_methodBySig(physCls, "Boolean", prm, 3, 0);
+            if (!g_mPhysicsRaycast3 && i_class_get_method_from_name) {
+                g_mPhysicsRaycast3 = i_class_get_method_from_name(physCls, "Raycast", 3);
+            }
+            FLog([NSString stringWithFormat:@"🤖 Physics.Raycast(3) resolved=%p", g_mPhysicsRaycast3]);
+        }
+    }
+    if (!g_mPhysicsRaycast3 || !i_runtime_invoke) return false;
+    void* args[3] = { &origin, &dir, &maxDist };
+    bool crashed = false;
+    void* box = few1n_guardedInvoke(g_mPhysicsRaycast3, NULL, args, &crashed);
+    if (crashed || !ptrOk(box)) return false;
+    return (*(unsigned char*)((uintptr_t)box + 0x10)) != 0;
+}
+
+static inline Vec3 few1n_v3Norm(Vec3 v) {
+    float len = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+    if (len < 1e-4f) return (Vec3){ 0.0f, 0.0f, 1.0f };
+    return (Vec3){ v.x / len, v.y / len, v.z / len };
+}
+
+// v125.0: Otopilot / Otomatik Makas (Physics.Raycast 8-Ray AI Surucu)
+static void few1n_tickAutopilot(void) {
+    if (!isAutopilotEnabled || !unityAlive(g_rb)) return;
+    @try {
+        Vec3 pos = {0,0,0}, vel = {0,0,0}, fwd = {0,0,1};
+        rbGetPosIl(g_rb, &pos);
+        rbGetVelIl(g_rb, &vel);
+        if (!few1n_fwd(g_rb, &fwd)) return;
+
+        // Yatay duzlemde ileri ve sag vektorleri (Unity sol-el koordinat sistemi)
+        fwd.y = 0.0f;
+        fwd = few1n_v3Norm(fwd);
+        Vec3 right = few1n_v3Norm((Vec3){ fwd.z, 0.0f, -fwd.x });
+
+        float speedMps = sqrtf(vel.x * vel.x + vel.z * vel.z);
+        float targetMps = g_autopilotSpeedKmh / 3.6f;
+
+        // Mod parametreleri: 0=Guvenli, 1=Normal Makas, 2=Agresif Makas
+        float lookScale = (g_autopilotMode == 0) ? 1.45f : (g_autopilotMode == 2 ? 0.90f : 1.15f);
+        float steerGain = (g_autopilotMode == 0) ? 0.55f : (g_autopilotMode == 2 ? 0.95f : 0.75f);
+        float latAssist = (g_autopilotMode == 0) ? 4.5f  : (g_autopilotMode == 2 ? 10.5f : 7.5f);
+
+        float lookFar  = fminf(fmaxf(speedMps * lookScale, 24.0f), 90.0f);
+        float lookMid  = lookFar * 0.58f;
+        float lookNear = fminf(fmaxf(speedMps * 0.36f, 10.0f), 26.0f);
+
+        // Sensor cikis noktalari (kendi collider'imizdan 2.9m onde, 0.85m yukarida)
+        Vec3 origFront = { pos.x + fwd.x * 2.9f, pos.y + 0.85f, pos.z + fwd.z * 2.9f };
+        Vec3 origLeft  = { pos.x - right.x * 1.35f + fwd.x * 1.1f, pos.y + 0.85f, pos.z - right.z * 1.35f + fwd.z * 1.1f };
+        Vec3 origRight = { pos.x + right.x * 1.35f + fwd.x * 1.1f, pos.y + 0.85f, pos.z + right.z * 1.35f + fwd.z * 1.1f };
+
+        Vec3 dirLDiag  = few1n_v3Norm((Vec3){ fwd.x - right.x * 0.25f, 0.0f, fwd.z - right.z * 0.25f });
+        Vec3 dirRDiag  = few1n_v3Norm((Vec3){ fwd.x + right.x * 0.25f, 0.0f, fwd.z + right.z * 0.25f });
+        Vec3 dirLWide  = few1n_v3Norm((Vec3){ fwd.x - right.x * 0.58f, 0.0f, fwd.z - right.z * 0.58f });
+        Vec3 dirRWide  = few1n_v3Norm((Vec3){ fwd.x + right.x * 0.58f, 0.0f, fwd.z + right.z * 0.58f });
+        Vec3 dirLeft   = { -right.x, 0.0f, -right.z };
+        Vec3 dirRight  = {  right.x, 0.0f,  right.z };
+
+        // 8-Ray Physics.Raycast taramasi
+        bool hitCenterNear = few1n_physicsRaycast(origFront, fwd, lookNear);
+        bool hitCenterFar  = hitCenterNear || few1n_physicsRaycast(origFront, fwd, lookFar);
+        bool hitLDiag      = few1n_physicsRaycast(origFront, dirLDiag, lookMid);
+        bool hitRDiag      = few1n_physicsRaycast(origFront, dirRDiag, lookMid);
+        bool hitLWide      = few1n_physicsRaycast(origLeft,  dirLWide, 15.0f);
+        bool hitRWide      = few1n_physicsRaycast(origRight, dirRWide, 15.0f);
+        bool hitLSide      = few1n_physicsRaycast(origLeft,  dirLeft,  4.8f);
+        bool hitRSide      = few1n_physicsRaycast(origRight, dirRight, 4.8f);
+
+        float targetSteer = 0.0f;
+        bool emergencyBrake = false;
+
+        if (hitCenterFar) {
+            int leftScore  = (!hitLDiag ? 3 : 0) + (!hitLWide ? 2 : 0) + (!hitLSide ? 2 : 0);
+            int rightScore = (!hitRDiag ? 3 : 0) + (!hitRWide ? 2 : 0) + (!hitRSide ? 2 : 0);
+
+            int chosenDir = g_apSteerDir;
+            if (g_apCommitTicks <= 0 || chosenDir == 0 ||
+                (chosenDir < 0 && leftScore == 0 && rightScore > 0) ||
+                (chosenDir > 0 && rightScore == 0 && leftScore > 0)) {
+                if (leftScore > rightScore) chosenDir = -1;
+                else if (rightScore > leftScore) chosenDir = 1;
+                else if (leftScore > 0) {
+                    // Esit aciklik -> alternatif makas yonu
+                    chosenDir = g_apAltDir;
+                    g_apAltDir = -g_apAltDir;
+                } else {
+                    chosenDir = 0;
+                }
+                g_apSteerDir = chosenDir;
+                g_apCommitTicks = (g_autopilotMode == 2) ? 8 : 12;
+            } else {
+                g_apCommitTicks--;
+            }
+
+            if (chosenDir != 0) {
+                float urgency = hitCenterNear ? 1.0f : 0.68f;
+                targetSteer = (float)chosenDir * steerGain * urgency;
+            } else if (hitCenterNear) {
+                // Her iki serit de dolu -> acil yavasla
+                emergencyBrake = true;
+            }
+        } else {
+            if (g_apCommitTicks > 0) g_apCommitTicks--;
+            if (g_apCommitTicks == 0) g_apSteerDir = 0;
+            // Bariyer / yan arac kacisi
+            if (hitLSide && !hitRSide)      targetSteer =  0.28f;
+            else if (hitRSide && !hitLSide) targetSteer = -0.28f;
+            else                            targetSteer =  0.0f;
+        }
+
+        // Yumusak direksiyon gecisi
+        g_apSmoothSteer = g_apSmoothSteer * 0.62f + targetSteer * 0.38f;
+        if (g_apSmoothSteer >  1.0f) g_apSmoothSteer =  1.0f;
+        if (g_apSmoothSteer < -1.0f) g_apSmoothSteer = -1.0f;
+
+        // Kullanici manuel frene basiyorsa saygi goster
+        bool userBraking = false;
+        if (unityAlive(g_myRccp)) {
+            float curBrk = *(float*)((uintptr_t)g_myRccp + OFFR_RCCP_BRAKE);
+            if (curBrk > 0.35f && !emergencyBrake) userBraking = true;
+            *(float*)((uintptr_t)g_myRccp + OFFR_RCCP_STEER) = g_apSmoothSteer;
+            if (!userBraking) {
+                *(float*)((uintptr_t)g_myRccp + OFFR_RCCP_THROTTLE) = emergencyBrake ? 0.0f : 1.0f;
+                *(float*)((uintptr_t)g_myRccp + OFFR_RCCP_BRAKE)    = emergencyBrake ? 0.85f : 0.0f;
+            }
+        }
+
+        if (!userBraking) {
+            // Hiz koruma + yuksek hizda net makas icin yanal destek
+            float desiredMps = emergencyBrake ? fmaxf(speedMps * 0.84f, 12.0f) : (speedMps + (targetMps - speedMps) * 0.10f);
+            float latVel = (hitCenterFar || fabsf(g_apSmoothSteer) > 0.2f) ? (g_apSmoothSteer * latAssist) : 0.0f;
+            Vec3 newVel = {
+                fwd.x * desiredMps + right.x * latVel,
+                vel.y > 1.5f ? 0.0f : vel.y, // havalanmayi engelle
+                fwd.z * desiredMps + right.z * latVel
+            };
+            rbSetVelIl(g_rb, &newVel);
+
+            // Spin / savrulma onleyici hafif yaw sonumleme
+            Vec3 dampAng = { 0.0f, g_apSmoothSteer * 0.45f, 0.0f };
+            rbSetAngVelIl(g_rb, &dampAng);
+        }
+    } @catch (...) {}
+}
+
 // v117.15: HR_TrafficPooling.iuf() ile senkron server startMs al
 static int few1n_getTrafficStartMs(void* tp, void* tpCls) {
     if (!unityAlive(tp) || !tpCls || !i_class_get_method_from_name || !i_runtime_invoke) return 0;
@@ -9814,6 +10063,9 @@ static void h_roomLineSetup(void* self, void* a, void* b, unsigned char c, unsig
 - (void)tapHazardLights;
 - (void)tapGhostNoHit;
 - (void)syncClearTraffic;
+- (void)tapAutoTrafficSyncClear;
+- (void)tapAutopilot;
+- (void)editAutopilotSettings;
 - (void)syncSpawnTrafficPick;
 // v117.15 Mega Pack (#1-#35)
 - (void)v15Giant3DPlateMenu;
@@ -10917,6 +11169,8 @@ static UIViewController* few1n_topVC(void) {
     y = [self toggle:@"🧊  Drift Modu (Kusursuz Kayma)" sub:@"il2cpp fizik ile yan kayma koruması" key:@"drift" atY:y action:@selector(tapDrift)];
     y = [self toggle:@"🚗  Hız Sabitleyici (Cruise Control)" sub:@"Gaza basmadan belirlenen hızda gider" key:@"cruise" atY:y action:@selector(tapCruise)];
     y = [self actionRow:@"✏️  Sabit Hız Ayarla (km/h)" color:C_CYAN atY:y action:@selector(editCruiseSpeed)];
+    y = [self toggle:@"🤖  Otopilot / Otomatik Makas (Raycast AI)" sub:@"Physics.Raycast ile trafikten otomatik makas atar" key:@"autopilot" atY:y action:@selector(tapAutopilot)];
+    y = [self actionRow:@"⚙️  Otopilot Hız & Makas Modu Ayarla" color:C_CYAN atY:y action:@selector(editAutopilotSettings)];
     y = [self toggle:@"💨  Sonsuz NOS" sub:@"Nitro miktarını sürekli %100 tutar" key:@"infnos" atY:y action:@selector(tapInfNos)];
     y = [self toggle:@"🚀  NOS Süper Güç (8x İtiş)" sub:@"Nitro bitmez + 8x itiş gücü (torqueMultiplier)" key:@"nossuper" atY:y action:@selector(tapNosSuper)];
     y = [self toggle:@"⛽  Sonsuz Yakıt" sub:@"Yakıt bitmez (consumption = 0)" key:@"inffuel" atY:y action:@selector(tapInfFuel)];
@@ -10994,7 +11248,8 @@ static UIViewController* few1n_topVC(void) {
     y = [self actionRow:@"🚦  Toplu Trafik (Barikat / Konvoy / Yağmur)" color:C_GOLD atY:y action:@selector(v15BatchTrafficMenu)];
     y = [self toggle:@"🚗  Trafik Dursun" sub:@"Tüm trafik araçlarını yerinde durdurur" key:@"notraffic" atY:y action:@selector(tapNoTraffic)];
     y = [self actionRow:@"🚦  Trafik Yoğunluğu (Boş / Normal / Kalabalık)" color:C_ON atY:y action:@selector(setTrafficDensity)];
-    y = [self actionRow:@"🧹  Odadaki Trafiği Sil (Herkeste)" color:C_GOLD atY:y action:@selector(syncClearTraffic)];
+    y = [self actionRow:@"🧹  Trafik Senkron Temizleyici (Tek Tık)" color:C_GOLD atY:y action:@selector(syncClearTraffic)];
+    y = [self toggle:@"🧹  Sürekli Trafik Senkron Temizleyici" sub:@"DisableTrafficvehicleRPC + SimpleClearRPC ile yolu sürekli temiz tutar" key:@"autotrafclear" atY:y action:@selector(tapAutoTrafficSyncClear)];
     y = [self actionRow:@"🚘  Trafik Aracı Bas (Herkeste)" color:C_GOLD atY:y action:@selector(syncSpawnTrafficPick)];
     y = [self actionRow:@"🚘  Tüm Trafik Araçlarına Plakanı Bas" color:C_GOLD atY:y action:@selector(v16TrafficPlatesPrompt)];
     y = [self toggle:@"🚧  Highway Bariyer Korumasını Kapat" sub:@"Bariyerden geri sekme korumasını kaldırır" key:@"nobarrierprot" atY:y action:@selector(tapNoBarrierProt)];
@@ -11939,6 +12194,8 @@ static void few1n_triggerRowView(UIView *v) {
     [self setToggle:@"carcolorrainbow" on:carColorRainbow];
     [self setToggle:@"drift"     on:isDriftEnabled];
     [self setToggle:@"cruise"    on:isCruiseEnabled];
+    [self setToggle:@"autopilot" on:isAutopilotEnabled];
+    [self setToggle:@"autotrafclear" on:isAutoTrafficSyncClear];
     [self setToggle:@"lyrics"    on:isLyricsEnabled];
     [self setToggle:@"lyricsColor" on:lyricsColorCycle];
     [self setToggle:@"lyricsLoop" on:lyricsLoop];
@@ -12149,6 +12406,23 @@ static void few1n_triggerRowView(UIView *v) {
                 rbSetVelIl(g_rb, &v);
             }
         } @catch (...) {}
+    }
+
+    // ===== v125.0: OTOPILOT / OTOMATIK MAKAS (Physics.Raycast AI) =====
+    if (isAutopilotEnabled) {
+        few1n_tickAutopilot();
+    }
+
+    // ===== v125.0: SUREKLI TRAFIK SENKRON TEMIZLEYICI =====
+    static int autoTrafTick = 0;
+    if (isAutoTrafficSyncClear && unityAlive(g_rb)) {
+        if (++autoTrafTick >= 110) { // ~1.8 sn aralik (Photon flood onlemli)
+            autoTrafTick = 0;
+            int rpcCnt = 0; bool poolOk = false;
+            few1n_syncClearTrafficFull(&rpcCnt, &poolOk);
+        }
+    } else {
+        autoTrafTick = 0;
     }
 
     // ===== NAN / EXPLOIT CRASH (Rate limited & Valid Extreme Float -> No Anti-Cheat kick) =====
@@ -18502,12 +18776,81 @@ static void few1n_joinTargetRoom(NSString *nm) {
 }
 
 - (void)syncClearTraffic {
-    bool ok = few1n_syncClearTraffic();
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"🧹 Trafik Temizle"
-        message:(ok ? @"Odadaki tüm trafik araçları herkesten silindi (SimpleClearRPC)." : @"HR_TrafficPooling bulunamadı (yarış/odada olmalısın).")
+    int rpcCnt = 0; bool poolOk = false;
+    bool ok = few1n_syncClearTrafficFull(&rpcCnt, &poolOk);
+    NSString *msg = ok
+        ? [NSString stringWithFormat:@"Trafik senkron temizlendi!\n• DisableTrafficvehicleRPC: %d araç\n• SimpleClearRPC (Havuz): %@",
+           rpcCnt, poolOk ? @"Temizlendi ✅" : @"Yok"]
+        : @"HR_PhotonHandler / HR_TrafficPooling bulunamadı (yarış/odada olmalısın).";
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"🧹 Trafik Senkron Temizleyici"
+        message:msg
         preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"Tamam" style:UIAlertActionStyleDefault handler:nil]];
     [self present:a];
+}
+
+- (void)tapAutoTrafficSyncClear {
+    isAutoTrafficSyncClear = !isAutoTrafficSyncClear;
+    [self setToggle:@"autotrafclear" on:isAutoTrafficSyncClear];
+    if (isAutoTrafficSyncClear) {
+        int rpcCnt = 0; bool poolOk = false;
+        few1n_syncClearTrafficFull(&rpcCnt, &poolOk);
+    }
+    FLog(isAutoTrafficSyncClear ? @"🧹 Sürekli Trafik Senkron Temizleyici AÇIK" : @"🧹 Sürekli Trafik Senkron Temizleyici KAPALI");
+}
+
+- (void)tapAutopilot {
+    isAutopilotEnabled = !isAutopilotEnabled;
+    if (isAutopilotEnabled) {
+        // Cruise ile cakismasin diye Cruise'u kapat
+        if (isCruiseEnabled) {
+            isCruiseEnabled = false;
+            [self setToggle:@"cruise" on:false];
+        }
+        g_apSmoothSteer = 0.0f;
+        g_apSteerDir = 0;
+        g_apCommitTicks = 0;
+        @try { few1n_findCar(); } @catch (...) {}
+    } else if (unityAlive(g_myRccp)) {
+        @try {
+            *(float*)((uintptr_t)g_myRccp + OFFR_RCCP_STEER) = 0.0f;
+        } @catch (...) {}
+    }
+    [self setToggle:@"autopilot" on:isAutopilotEnabled];
+    FLog(isAutopilotEnabled
+         ? [NSString stringWithFormat:@"🤖 Otopilot / Otomatik Makas AÇIK (%.0f km/h, mod=%d)", g_autopilotSpeedKmh, g_autopilotMode]
+         : @"🤖 Otopilot KAPALI");
+}
+
+- (void)editAutopilotSettings {
+    NSString *modeName = (g_autopilotMode == 0) ? @"Güvenli" : (g_autopilotMode == 2 ? @"Agresif Makas" : @"Normal Makas");
+    NSString *msg = [NSString stringWithFormat:@"Mevcut: %.0f km/h · Mod: %@\nHız veya sürüş stilini seç:", g_autopilotSpeedKmh, modeName];
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"🤖 Otopilot Ayarları"
+        message:msg preferredStyle:UIAlertControllerStyleActionSheet];
+    void (^setSpd)(NSString*, float) = ^(NSString* t, float kmh) {
+        [ac addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            g_autopilotSpeedKmh = kmh;
+            FLog([NSString stringWithFormat:@"🤖 Otopilot hızı: %.0f km/h", kmh]);
+        }]];
+    };
+    setSpd(@"🐢 150 km/h (Sakin)", 150.0f);
+    setSpd(@"🚗 220 km/h (Otoban)", 220.0f);
+    setSpd(@"🏎️ 300 km/h (Hızlı Makas)", 300.0f);
+    setSpd(@"🚀 400 km/h (Deli Makas)", 400.0f);
+    [ac addAction:[UIAlertAction actionWithTitle:@"🛡️ Mod: Güvenli (Uzun Mesafe Algıla)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        g_autopilotMode = 0;
+        FLog(@"🤖 Otopilot modu: Güvenli");
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"⚡ Mod: Normal Makas (Dengeli)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        g_autopilotMode = 1;
+        FLog(@"🤖 Otopilot modu: Normal Makas");
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"🔥 Mod: Agresif Makas (Yakın & Keskin)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        g_autopilotMode = 2;
+        FLog(@"🤖 Otopilot modu: Agresif Makas");
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:ac];
 }
 
 - (void)syncSpawnTrafficPick {
