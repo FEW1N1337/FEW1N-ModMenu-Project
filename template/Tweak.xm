@@ -11582,7 +11582,6 @@ static UIViewController* few1n_topVC(void) {
     [self.nameBtn setTitleColor:C_CYAN forState:UIControlStateNormal];
     [self.nameBtn addTarget:self action:@selector(changeName) forControlEvents:UIControlEventTouchUpInside];
     y = [self actionRow:@"🏷️  Sunucu İsmi Değiştir (Herkes Görür)" color:C_GOLD atY:y action:@selector(officialNicknameEveryone)];
-    y = [self actionRow:@"🌈  Renkli 3D İsimlik (Herkeste NameTag)" color:C_ON atY:y action:@selector(coloredNameTagMenu)];
     y = [self actionRow:@"\U0001F3AD  İsim Hileleri (Rozet / Görünmez / Kayan)" color:C_GOLD atY:y action:@selector(nameTricks)];
     y = [self actionRow:@"🧍  Sürücü Avatar Modları (Gizli / Koca / T-Pose)" color:C_CYAN atY:y action:@selector(v15AvatarDriverMenu)];
     y = [self actionRow:@"💬  AI'ye Doğrudan Soru Sor" color:C_GOLD atY:y action:@selector(askAiDirect)];
@@ -11659,14 +11658,6 @@ static UIViewController* few1n_topVC(void) {
         y += 52;
     }
     y = [self actionRow:@"💬  Evrensel Mesaj Gönder (Herkeste Görünür)" color:C_ON atY:y action:@selector(sendUniversalChatMsg)];
-    y = [self toggle:@"🌈  Renkli Chat Modu (Otomatik)" sub:@"Yazdığın her mesaj seçili renkte gönderilir" key:@"colorchat" atY:y action:@selector(tapColorChat)];
-    y = [self actionRow:@"🔥  Herkeste Renkli Chat (Seç / Sıfırla)" color:C_GOLD atY:y action:@selector(pickEveryoneChatColor)];
-    y = [self actionRow:@"🎨  Renkli Mesaj Gönder (Anlık)" color:C_ON atY:y action:@selector(sendColoredChat)];
-    y = [self actionRow:@"🖌️  Chat & Spam Rengi Seç (HEX)" color:C_CYAN atY:y action:@selector(pickSpamColor)];
-    y = [self toggle:@"🟢  Matrix Chat Modu" sub:@"Mesajların yeşil sistem stili" key:@"matrixchat" atY:y action:@selector(tapMatrixChat)];
-    y = [self toggle:@"💀  Glitch Chat Modu" sub:@"Mesajların mor/root stili" key:@"glitchchat" atY:y action:@selector(tapGlitchChat)];
-    y = [self actionRow:@"🟢  Matrix Mesajı Gönder" color:C_ON atY:y action:@selector(sendMatrixMsg)];
-    y = [self actionRow:@"💀  Glitch Mesajı Gönder" color:C_ON atY:y action:@selector(sendGlitchMsg)];
     y = [self actionRow:@"🌧  Emoji Yağmuru" color:C_ACCENT atY:y action:@selector(emojiRain)];
     y = [self toggle:@"👋  Otomatik Karşılama" sub:@"Odaya girince otomatik mesaj atar" key:@"autogreet" atY:y action:@selector(tapAutoGreet)];
     y = [self actionRow:@"✏️  Karşılama Mesajını Düzenle" color:C_CYAN atY:y action:@selector(editGreet)];

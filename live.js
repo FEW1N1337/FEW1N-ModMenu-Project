@@ -326,7 +326,10 @@ var kLegacyHideRows = [
     "(IsVisible Toggle)", "Oda Sifresi Koy / Kaldir", "Bu Odayı Büyüt",
     "Oyun Hızı (TimeScale)", "Balata Testi:", "VoteKick Durumu",
     "Emoji Test (0-29", "Egzoz Alev Patlatma", "Emissive Parlak Boya",
-    "Krom Aç/Kapa — HERKESTE", "Cam Koyuluğu — HERKESTE"
+    "Krom Aç/Kapa — HERKESTE", "Cam Koyuluğu — HERKESTE",
+    "Renkli 3D İsimlik", "Renkli Chat Modu", "Herkeste Renkli Chat",
+    "Renkli Mesaj Gönder", "Chat & Spam Rengi Seç",
+    "Matrix Chat Modu", "Glitch Chat Modu", "Matrix Mesajı Gönder", "Glitch Mesajı Gönder"
 ];
 for (var hIdx = 0; hIdx < kLegacyHideRows.length; hIdx++) hideRow(kLegacyHideRows[hIdx]);
 
@@ -940,7 +943,7 @@ if (FEW1N.onTick) {
 var kTurboZw = ["\u200B", "\u200C", "\u200D", "\uFEFF"];
 
 function getTurboRoomBaseName() {
-    return FEW1N.getPref ? FEW1N.getPref("turbo_room_name", "<b><color=#FF0000>FEW1N</color></b>") : "<b><color=#FF0000>FEW1N</color></b>";
+    return FEW1N.getPref ? FEW1N.getPref("turbo_room_name", "【★ FEW1N ★】") : "【★ FEW1N ★】";
 }
 
 function getTurboTargetCount() {
@@ -1081,7 +1084,7 @@ addBtnIn("ODA", "turbo_room_ttl", "⏳ Oda Açık Kalma Süresi Ayarla (dk)", "c
 
 addBtnIn("ODA", "turbo_room_name", "✏️ Oda İsmini Ayarla (OTA)", "cyan", function () {
     var cur = getTurboRoomBaseName();
-    FEW1N.prompt("✏️ Oda İsmi", "Açılacak odaların adını yaz (renkli HTML destekler):", "<b><color=#FF0000>FEW1N</color></b>", cur, function (txt) {
+    FEW1N.prompt("✏️ Oda İsmi", "Açılacak odaların adını yaz (Unicode sembol destekler):", "【★ FEW1N ★】", cur, function (txt) {
         if (!txt || txt.length === 0) return;
         if (FEW1N.setPref) FEW1N.setPref("turbo_room_name", txt);
         FEW1N.alert("✅ Oda İsmi Kaydedildi", "Yeni Oda İsmi:\n" + txt);
@@ -1421,7 +1424,7 @@ function handleIncomingChatForAiMod(rawLine) {
     g_aiModWarns[wKey] = (g_aiModWarns[wKey] || 0) + 1;
     if (g_aiModWarns[wKey] === 1) {
         if (FEW1N.sendChat) {
-            FEW1N.sendChat("<color=#FFAA00><b>[🛡️ AI MOD]</b></color> <color=#FFFFFF>" + target.name + ", küfür yasak! Tekrarda otomatik ban + kick!</color>");
+            FEW1N.sendChat("[🛡️ AI MOD] " + target.name + ", küfür yasak! Tekrarda otomatik ban + kick!");
         }
         FEW1N.log("AI Mod uyardı: " + target.name);
     } else {
@@ -1431,7 +1434,7 @@ function handleIncomingChatForAiMod(rawLine) {
         g_autoBanVkOn = true;
         sendVoteKickToActor(target.actor);
         if (FEW1N.sendChat) {
-            FEW1N.sendChat("<color=#FF2244><b>[🛡️ AI MOD]</b></color> <color=#FFFFFF>" + target.name + " küfür nedeniyle kalıcı banlandı + VoteKick atıldı!</color>");
+            FEW1N.sendChat("[🛡️ AI MOD] " + target.name + " küfür nedeniyle kalıcı banlandı + VoteKick atıldı!");
         }
         FEW1N.log("AI Mod banladı + VoteKick: " + target.name);
     }
