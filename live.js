@@ -1,17 +1,18 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.6 — 99 EVET OYLAMA FİX (mkz + endTs) + ANTİ-KICK
+// FEW1N LIVE OTA SCRIPT (live.js) v6.7 — OTO-GERİ GİRİŞ AYRI TOGGLE + ANTİ-VOTEKICK + 99 EVET
 // ============================================================================
 
-FEW1N.setMeta("6.6", "🗳️ 99 EVET Oylama Fix + 🛡️ Anti-Kick + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4");
+FEW1N.setMeta("6.7", "🛡️ Anti-VoteKick (Çıkınca Geri Sokmaz) + 🗳️ 99 EVET + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4");
 FEW1N.clearActions();
 
-var g_antiKickOtaOn = true;
-var g_akLastRoom    = "";
-var g_akWasInRoom   = false;
-var g_akRejoinLeft  = 0;
-var g_akTick        = 0;
-var g_akBlockedCnt  = 0;
-var g_rainbowPaintOn = false;
+var g_antiKickOtaOn   = true;
+var g_autoRejoinOtaOn = false; // Varsayilan KAPALI -> kendi ciktigin odaya geri sokmaz!
+var g_akLastRoom      = "";
+var g_akWasInRoom     = false;
+var g_akRejoinLeft    = 0;
+var g_akTick          = 0;
+var g_akBlockedCnt    = 0;
+var g_rainbowPaintOn  = false;
 var g_rainbowPlateOn = false;
 var g_policePaintOn  = false;
 var g_animPlateOn    = false;
@@ -1888,10 +1889,12 @@ function tickAntiKickGuardian() {
             } else {
                 if (g_akWasInRoom && g_akLastRoom.length > 0) {
                     g_akWasInRoom = false;
-                    g_akRejoinLeft = 15; // ~22 sn boyunca Master/Lobby hazir olunca geri gir
-                    FEW1N.log("🛡️ [SÜPER ANTİ-KICK] Odadan düşüldü, '" + g_akLastRoom + "' odasına geri girilecek...");
+                    if (g_autoRejoinOtaOn) {
+                        g_akRejoinLeft = 15; // ~22 sn boyunca Master/Lobby hazir olunca geri gir
+                        FEW1N.log("🛡️ [OTO-GERİ GİRİŞ] '" + g_akLastRoom + "' odasına geri girilecek...");
+                    }
                 }
-                if (g_akRejoinLeft > 0 && g_akLastRoom.length > 0) {
+                if (g_autoRejoinOtaOn && g_akRejoinLeft > 0 && g_akLastRoom.length > 0) {
                     var ready = false;
                     try { ready = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsConnectedAndReady", []); } catch (e) {}
                     if (ready) {
@@ -1915,12 +1918,18 @@ if (FEW1N.onTick) {
 }
 
 if (_origAddTog || _origAddTogIn) {
-    var _akCur = addTogIn("🛡️", "super_antikick_ota", "🛡️ Süper Anti-Kick & VoteKick Kalkanı (OTA)", "Sana oylama açılınca iptal eder + atılırsan 2-arg JoinRoom ile odaya oto geri girer", true, function (isOn) {
+    var _akCur = addTogIn("🛡️", "super_antikick_ota", "🛡️ Anti-VoteKick Kalkanı (OTA)", "Sana oylama açılınca iptal eder + 0sn bekleme (odadan çıkınca geri sokmaz)", true, function (isOn) {
         g_antiKickOtaOn = !!isOn;
-        if (!g_antiKickOtaOn) g_akRejoinLeft = 0;
         syncLiveTickActive();
     });
     if (_akCur !== undefined) g_antiKickOtaOn = !!_akCur;
+
+    var _arCur = addTogIn("🛡️", "auto_rejoin_ota", "🔄 Odadan Atılınca Oto-Geri Gir (OTA)", "Sadece açıkken odadan düşünce aynı odaya otomatik geri sokar (varsayılan KAPALI)", false, function (isOn) {
+        g_autoRejoinOtaOn = !!isOn;
+        if (!g_autoRejoinOtaOn) g_akRejoinLeft = 0;
+        syncLiveTickActive();
+    });
+    if (_arCur !== undefined) g_autoRejoinOtaOn = !!_arCur;
 }
 
 addBtnIn("🛡️", "rejoin_last_room_ota", "🔄 Son Odaya Hemen Geri Gir (Tek Tık)", "cyan", function () {
