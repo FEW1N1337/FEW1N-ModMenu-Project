@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v5.9 — ANİMASYONLU 3D PLAKA + OTO CHAT ÇEVİRİCİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.0 — DLSS 4 (UNITY 6 STP) + ANİMASYONLU PLAKA + OTO ÇEVİRİCİ
 // ============================================================================
 
-FEW1N.setMeta("5.9", "🚔 Animasyonlu 3D Plaka (HERKESTE) + 🌍 Oto Yabancı Chat Çevirici + 4 AI Ajanı");
+FEW1N.setMeta("6.0", "🚀 DLSS 4 (Unity 6 STP + TAA) + 🚔 Animasyonlu 3D Plaka + 🌍 Oto Çevirici");
 FEW1N.clearActions();
 
 var g_rainbowPaintOn = false;
@@ -379,11 +379,13 @@ function applyURPGraphicsProfile(opts) {
             var UNS = "UnityEngine.Rendering.Universal";
             FEW1N.invoke(urp, UNS, U, "set_useAdaptivePerformance", [false]);
             FEW1N.invoke(urp, UNS, U, "set_renderScale", [rScale]);
-            // AMD FSR 1.0 (UpscalingFilterSelection.FSR = 3) — düşük yükte cam gibi netlik!
-            FEW1N.invoke(urp, UNS, U, "set_upscalingFilter", [useFsr ? 3 : 0]);
-            if (useFsr) {
+            // UpscalingFilterSelection: 0=Auto, 3=FSR 1.0, 4=STP (Unity 6 Spatial-Temporal Super Resolution)
+            var upMode = opts.upscaleMode || (useFsr ? "fsr" : "auto");
+            var upEnum = (upMode === "stp") ? 4 : (upMode === "fsr" ? 3 : 0);
+            FEW1N.invoke(urp, UNS, U, "set_upscalingFilter", [upEnum]);
+            if (upEnum === 3) {
                 FEW1N.invoke(urp, UNS, U, "set_fsrOverrideSharpness", [true]);
-                FEW1N.invoke(urp, UNS, U, "set_fsrSharpness", [0.85]);
+                FEW1N.invoke(urp, UNS, U, "set_fsrSharpness", [opts.sharpen !== undefined ? opts.sharpen : 0.85]);
             }
             // URP MSAA: 1 = Disabled (0 geçersizdir!) — Apple GPU TBDR bant genişliği & ısı tasarrufu
             FEW1N.invoke(urp, UNS, U, "set_msaaSampleCount", [1]);
@@ -396,16 +398,27 @@ function applyURPGraphicsProfile(opts) {
         }
     } catch (e) {}
 
-    // 4) Kamera FXAA (MSAA yerine ucuz kenar yumuşatma)
+    // 4) Kamera AA (0=None, 1=FXAA, 2=SMAA, 3=TAA Temporal) + PrismSharpen
+    var aaVal = (opts.aaMode !== undefined) ? opts.aaMode : (opts.fxaa ? 1 : 0);
     try {
         var cam = FEW1N.invoke("", "UnityEngine", "Camera", "get_main", []);
         if (cam) {
             var camData = FEW1N.invoke("", "UnityEngine.Rendering.Universal", "CameraExtensions", "GetUniversalAdditionalCameraData", [cam]);
             if (camData) {
-                FEW1N.invoke(camData, "UnityEngine.Rendering.Universal", "UniversalAdditionalCameraData", "set_antialiasing", [opts.fxaa ? 1 : 0]);
+                FEW1N.invoke(camData, "UnityEngine.Rendering.Universal", "UniversalAdditionalCameraData", "set_antialiasing", [aaVal]);
             }
         }
     } catch (e) {}
+    if (opts.sharpen && opts.sharpen > 0) {
+        try {
+            var ps = FEW1N.findObjects("", "PrismSharpen");
+            if (ps && ps.length > 0 && FEW1N.setField) {
+                for (var pi = 0; pi < ps.length; pi++) {
+                    FEW1N.setField(ps[pi], "", "PrismSharpen", "sharpenAmount", opts.sharpen);
+                }
+            }
+        } catch (e) {}
+    }
 
     // 5) Oyun içi ağır yansıma (DualReflections) + Blur kapat
     try {
@@ -427,15 +440,49 @@ function applyURPGraphicsProfile(opts) {
         syncLiveTickActive();
     }
 
+    var upText = (opts.upscaleMode === "stp") ? " + Unity 6 STP Temporal Upscaling"
+               : (useFsr ? " + AMD FSR 1.0 Netleştirme" : " (Tam Netlik)");
+    var aaText = (aaVal === 3) ? " + TAA (Temporal AA)"
+               : (aaVal === 2) ? " + SMAA"
+               : (aaVal === 1) ? " + FXAA" : "";
+
     FEW1N.alert(opts.label,
         "• Hedef FPS: " + fps + " (VSync Kapalı)" +
-        "\n• Çözünürlük (URP): %" + Math.round(rScale * 100) + (useFsr ? " + AMD FSR 1.0 Netleştirme" : " (Tam Netlik)") +
+        "\n• Çözünürlük (URP): %" + Math.round(rScale * 100) + upText +
         "\n• Çözünürlük Düşme Kilidi: AÇIK (AdaptivePerf Kapalı)" +
-        "\n• MSAA: KAPALI (URP=1)" + (opts.fxaa ? " + Hafif FXAA" : "") +
+        "\n• MSAA: KAPALI (URP=1)" + aaText +
         "\n• Gölge: " + shadowDist + "m / " + shadowRes + "px | Blur: KAPALI" +
         "\n• URP Motoru: " + (urpOk ? "✅ Bağlandı" : "⚠️ Temel Mod")
     );
 }
+
+// 🚀 DLSS 4 / Unity 6 STP Temporal Upscaler Profilleri (iOS Metal URP)
+addBtnIn("🎥", "dlss4_ultra_perf", "🚀 DLSS 4 Ultra Performance (STP %58 · 120 FPS · TAA)", "cyan", function () {
+    applyURPGraphicsProfile({
+        fps: 120, renderScale: 0.58, upscaleMode: "stp", aaMode: 3, sharpen: 0.90,
+        shadowDist: 22.0, shadowRes: 512, cascades: 1,
+        lodBias: 0.80, reflQ: 0, hdr: false, addLights: 1,
+        label: "🚀 DLSS 4 Ultra Performance (STP %58 · 120 FPS) Aktif!"
+    });
+});
+
+addBtnIn("🎥", "dlss4_balanced", "⚡ DLSS 4 Balanced (STP %75 · 60 FPS · TAA + Keskinlik)", "green", function () {
+    applyURPGraphicsProfile({
+        fps: 60, renderScale: 0.75, upscaleMode: "stp", aaMode: 3, sharpen: 0.85,
+        shadowDist: 35.0, shadowRes: 1024, cascades: 1,
+        lodBias: 0.95, reflQ: 1, hdr: false, addLights: 2,
+        label: "⚡ DLSS 4 Balanced (STP %75 · 60 FPS) Aktif!"
+    });
+});
+
+addBtnIn("🎥", "dlss4_quality", "💎 DLSS 4 Quality / DLAA (STP %90 · HDR · TAA + Netlik)", "gold", function () {
+    applyURPGraphicsProfile({
+        fps: 60, renderScale: 0.90, upscaleMode: "stp", aaMode: 3, sharpen: 0.75,
+        shadowDist: 50.0, shadowRes: 2048, cascades: 2,
+        lodBias: 1.0, reflQ: 2, hdr: true, addLights: 3,
+        label: "💎 DLSS 4 Quality (STP %90 · HDR · TAA) Aktif!"
+    });
+});
 
 addBtnIn("🎥", "fps_smooth_60", "⚡ Stabil 60 FPS + Net Grafik (FSR %85 + Çözünürlük Kilidi)", "green", function () {
     applyURPGraphicsProfile({
