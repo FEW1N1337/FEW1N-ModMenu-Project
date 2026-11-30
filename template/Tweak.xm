@@ -3052,8 +3052,8 @@ static void* g_mVoteKickEndRPC = NULL;
 static void* g_mVoteKickStartRPC = NULL;
 static void* g_mVoteKickStart = NULL;
 static void* g_mGetVoteKickPac = NULL;
-static bool  g_voteKickFullYes = true;
-static int   g_myVoteKickTarget = 0;       // v128.3: Sadece BIZIM baslattigimiz oylamaya 99 EVET bas
+static bool  g_voteKickFullYes = false;    // v128.4: Arka planda oto 99 EVET kapali
+static int   g_myVoteKickTarget = 0;       // v128.4: Sadece Normal Oylama Baslat ile sectigimiz hedefe 99 EVET
 static double g_myVoteKickAt = 0.0;
 static void few1n_claimMaster(void);
 static void few1n_forceLocalMasterForVoteKick(void) {
@@ -3306,11 +3306,8 @@ static bool few1n_makeVoteKickFullYes(void) {
             return false;
         }
 
-        // Eğer kullanıcı "Oylamayı Full Evet Yap" toggle'ını kapattıysa başkalarına karışma
-        if (!g_voteKickFullYes) return false;
-
-        // v128.3: SADECE BIZIM baslattigimiz oylamaya 99 EVET bas — baskasinin actigi oylamayi guclendirme!
-        if (target <= 0 || target != g_myVoteKickTarget || (CACurrentMediaTime() - g_myVoteKickAt) > 15.0) return false;
+        // v128.4: SADECE 'Normal Oylama Baslat' ile BIZIM sectigimiz tek hedefe 99 EVET bas!
+        if (target <= 0 || target != g_myVoteKickTarget || (CACurrentMediaTime() - g_myVoteKickAt) > 12.0) return false;
 
         // ===== SENARYO B: BIZIM BASKASINA ACTIGIMIZ OYLAMA -> 99 EVET BAS VE AT =====
         few1n_claimMaster(); few1n_forceLocalMasterForVoteKick();
@@ -3368,6 +3365,7 @@ static bool few1n_makeVoteKickFullYes(void) {
         if (mMla && i_runtime_invoke) {
             few1n_safeInvoke(mMla, vk, NULL);
         }
+        g_myVoteKickTarget = 0; // Tek atimlik: baska hicbir oylamayi etkilemez
 
         return true;
     } @catch (...) {
@@ -3492,9 +3490,7 @@ static void h_voteKickMkw(void* self, void* targetPlayer) {
             if (!(*(bool*)((uintptr_t)vk + 0x38)) && ptrOk(targetPlayer)) {
                 few1n_forceStartVoteKickDirect(vk, targetPlayer);
             }
-            if (g_voteKickFullYes) {
-                few1n_makeVoteKickFullYes();
-            }
+            few1n_makeVoteKickFullYes();
         }
     });
 }
@@ -11538,9 +11534,7 @@ static UIViewController* few1n_topVC(void) {
     y = [self header:@"🛡️  BAN, VOTEKICK & KORUMA" atY:y];
     y = [self toggle:@"🛡️  Anti-Kick" sub:@"Kicklenirsen odaya otomatik geri girer ve master olur" key:@"antikick" atY:y action:@selector(tapAntiKick)];
     y = [self toggle:@"🛡️  Anti-Report (Raporlayanı Göster)" sub:@"Gelen raporları engeller ve kimin attığını ekranda gösterir" key:@"antireport" atY:y action:@selector(tapAntiReport)];
-    y = [self actionRow:@"🗳️  Normal Oylama Başlat (0sn Beklemesiz)" color:C_ON atY:y action:@selector(normalVoteKickPick)];
-    y = [self toggle:@"🗳️  Oylamayı Full Evet Yap (Oto 99+)" sub:@"Açıkken tüm oylamaları 99 EVET yapar ve onaylar" key:@"votekickyes" atY:y action:@selector(tapVoteKickFullYes)];
-    y = [self actionRow:@"⚡  Aktif Oylamayı Anında 99 Evet Geçir" color:C_GOLD atY:y action:@selector(forceVoteKickFullYes)];
+    y = [self actionRow:@"🗳️  Normal Oylama Başlat (Seçtiğin An 99 EVET Atar)" color:C_ON atY:y action:@selector(normalVoteKickPick)];
     y = [self toggle:@"🕵️  Oylamayı Başlatanı Göster" sub:@"Oylama açılınca başlatan kişinin adını ekranda gösterir" key:@"votekicksnitch" atY:y action:@selector(tapVoteKickSnitch)];
     y = [self actionRow:@"🎯  Belirli Oyuncuyu At (Seç & Kick)" color:C_RED atY:y action:@selector(nativeKickPick)];
     y = [self actionRow:@"✏️  Nickname ile At (Elle Yaz)" color:C_GOLD atY:y action:@selector(nativeKickByName)];
@@ -13417,9 +13411,7 @@ static BOOL g_favDidMove = NO;
                 void* exc = NULL;
                 i_runtime_invoke(g_mVoteKickStart, vk, args, &exc);
                 FLog(exc ? @"VoteKick başlatma çağrısı hata döndürdü" : @"Normal VoteKick başlatma çağrısı gönderildi (0sn bekleme)");
-                // v114.38: Oylama başlar başlamaz Evet sayısını anında full yap ve kilitle
-                g_voteKickFullYes = true;
-                [self setToggle:@"votekickyes" on:g_voteKickFullYes];
+                // v128.4: Sadece sectigimiz bu tek hedef icin 99 EVET bas (arka planda acik birakma!)
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     void* curVk = few1n_findVoteKickInstance();
                     if (ptrOk(curVk)) {

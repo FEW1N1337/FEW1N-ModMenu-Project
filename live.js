@@ -332,7 +332,8 @@ var kLegacyHideRows = [
     "Krom Aç/Kapa — HERKESTE", "Cam Koyuluğu — HERKESTE",
     "Renkli 3D İsimlik", "Renkli Chat Modu", "Herkeste Renkli Chat",
     "Renkli Mesaj Gönder", "Chat & Spam Rengi Seç",
-    "Matrix Chat Modu", "Glitch Chat Modu", "Matrix Mesajı Gönder", "Glitch Mesajı Gönder"
+    "Matrix Chat Modu", "Glitch Chat Modu", "Matrix Mesajı Gönder", "Glitch Mesajı Gönder",
+    "Oylamayı Full Evet Yap", "Aktif Oylamayı Anında 99 Evet"
 ];
 for (var hIdx = 0; hIdx < kLegacyHideRows.length; hIdx++) hideRow(kLegacyHideRows[hIdx]);
 
