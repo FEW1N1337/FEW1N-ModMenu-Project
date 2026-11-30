@@ -1884,13 +1884,22 @@ function tickAntiKickGuardian() {
             } else {
                 if (g_akWasInRoom && g_akLastRoom.length > 0) {
                     g_akWasInRoom = false;
-                    g_akRejoinLeft = 4; // 4 deneme (~6 sn)
-                    FEW1N.log("🛡️ [SÜPER ANTİ-KICK] Odadan düşüldü, '" + g_akLastRoom + "' odasına geri giriliyor...");
+                    g_akRejoinLeft = 15; // ~22 sn boyunca Master/Lobby hazir olunca geri gir
+                    FEW1N.log("🛡️ [SÜPER ANTİ-KICK] Odadan düşüldü, '" + g_akLastRoom + "' odasına geri girilecek...");
                 }
                 if (g_akRejoinLeft > 0 && g_akLastRoom.length > 0) {
-                    g_akRejoinLeft--;
-                    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
-                    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [g_akLastRoom]); } catch (e) {}
+                    var ready = false;
+                    try { ready = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsConnectedAndReady", []); } catch (e) {}
+                    if (ready) {
+                        g_akRejoinLeft--;
+                        try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
+                        // dump.cs imzasi: JoinRoom(string roomName, string[] expectedUsers) — 2 arguman!
+                        var okJ = false;
+                        try { okJ = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [g_akLastRoom, null]); } catch (e) {}
+                        if (!okJ) {
+                            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "RejoinRoom", [g_akLastRoom]); } catch (e) {}
+                        }
+                    }
                 }
             }
         } catch (e) {}
@@ -1902,7 +1911,7 @@ if (FEW1N.onTick) {
 }
 
 if (_origAddTog || _origAddTogIn) {
-    var _akCur = addTogIn("🛡️", "super_antikick_ota", "🛡️ Süper Anti-Kick & VoteKick Kalkanı (OTA)", "Sana oylama açılınca 0.2sn'de iptal eder + host atarsa odaya oto geri girer", true, function (isOn) {
+    var _akCur = addTogIn("🛡️", "super_antikick_ota", "🛡️ Süper Anti-Kick & VoteKick Kalkanı (OTA)", "Sana oylama açılınca iptal eder + atılırsan 2-arg JoinRoom ile odaya oto geri girer", true, function (isOn) {
         g_antiKickOtaOn = !!isOn;
         if (!g_antiKickOtaOn) g_akRejoinLeft = 0;
         syncLiveTickActive();
@@ -1910,16 +1919,39 @@ if (_origAddTog || _origAddTogIn) {
     if (_akCur !== undefined) g_antiKickOtaOn = !!_akCur;
 }
 
+addBtnIn("🛡️", "vk_immunity_local", "🧱 Bu Odada VoteKick Bağışıklığı (Lokal Kilit)", "gold", function () {
+    var vk = null;
+    try { vk = FEW1N.invoke("", "", "VoteKick", "kyb", []); } catch (e) {}
+    if (!vk && FEW1N.findObjects) {
+        var vks = FEW1N.findObjects("", "VoteKick");
+        if (vks && vks.length > 0) vk = vks[0];
+    }
+    if (!vk) {
+        FEW1N.alert("⚠️ Bulunamadı", "Aktif odada VoteKick bileşeni bulunamadı.");
+        return;
+    }
+    try {
+        FEW1N.invoke("", "UnityEngine", "Object", "Destroy", [vk]);
+        FEW1N.alert("🧱 VoteKick Bağışıklığı Aktif!", "Bu odada cihazındaki VoteKick bileşeni kapatıldı — gelen VoteKickEndRPC artık seni odadan atamaz.");
+    } catch (e) {
+        FEW1N.alert("⚠️ Hata", "VoteKick bileşeni kapatılamadı: " + e);
+    }
+});
+
 addBtnIn("🛡️", "rejoin_last_room_ota", "🔄 Son Odaya Hemen Geri Gir (Tek Tık)", "cyan", function () {
     if (!g_akLastRoom || g_akLastRoom.length === 0) {
         FEW1N.alert("⚠️ Oda Kaydı Yok", "Henüz bir odaya girmedin.");
         return;
     }
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
-    FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [g_akLastRoom]);
+    var okJ = false;
+    try { okJ = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [g_akLastRoom, null]); } catch (e) {}
+    if (!okJ) {
+        try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "RejoinRoom", [g_akLastRoom]); } catch (e) {}
+    }
     FEW1N.alert("🔄 Geri Giriliyor", "'" + g_akLastRoom + "' odasına tekrar bağlanılıyor...");
 });
 
-// v6.2: Aktif JS işleri varsa native liveTick'i açık tut
+// v6.3: Aktif JS işleri varsa native liveTick'i açık tut
 syncLiveTickActive();
 
