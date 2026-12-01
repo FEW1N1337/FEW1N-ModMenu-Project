@@ -6726,7 +6726,7 @@ static void* few1n_photonSpawnClone(NSString *prefabName, float fwdDist, float s
 
     @try {
         Vec3 myPos = {0,0,0};
-        if (!rbGetPosIl(g_rb, &myPos)) return NULL;
+        rbGetPosIl(g_rb, &myPos);
         Vec3 fwd = {0,0,1};
         few1n_fwd(g_rb, &fwd);
         float flen = sqrtf(fwd.x * fwd.x + fwd.z * fwd.z);
