@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.13 — MENÜ TEMİZLİĞİ (23 SATIR) + ÜCRETSİZ ÇEVİRİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.14 — SOHBET/AI TEMİZLİĞİ + ÜCRETSİZ ÇEVİRİ
 // ============================================================================
 
-FEW1N.setMeta("6.13", "🧹 Menü Temizliği (+23 Satır Silindi) + 🌍 Ücretsiz Çeviri + 🚫 Oto Ban Fix + 🚀 DLSS 4");
+FEW1N.setMeta("6.14", "🧹 Sohbet/AI Temizliği (+24 Satır) + 🌍 Ücretsiz Çeviri + 🚫 Oto Ban Fix + 🚀 DLSS 4");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -344,7 +344,13 @@ var kLegacyHideRows = [
     "Aracını Ona Ver", "Başkasının İsmini Değiştir", "Oda Patlatma", "Photon Property Enjektörü",
     "Tüm Trafik Araçlarına Plakanı Bas", "Highway Bariyer Korumasını", "Highway Sahte Karşı Trafiği",
     "Tüm Haritaların Kilidini Aç", "Odadaki Herkeste Yağmur", "Hava Durumu & Zaman Seç",
-    "Şimşek Fırtınası / THOR", "Islak Ayna Asfalt", "Kamera Lensi Yağmur Damlası"
+    "Şimşek Fırtınası / THOR", "Islak Ayna Asfalt", "Kamera Lensi Yağmur Damlası",
+    "Sunucu İsmi Değiştir", "İsim Hileleri", "Sürücü Avatar Modları",
+    "AI'ye Doğrudan Soru Sor", "AI Bot Kurulumu", "AI Sohbet Modu", "Hacker AI (/hack",
+    "Chat Spam", "Spam Yazısını Düzenle", "Spam Stili:",
+    "ASCII Animasyon Spam", "Animasyon Seç", "GIF ASCII Ölçü:", "GIF/Resim Yükle", "GIF'i Chatte Oynat",
+    "Evrensel Chat", "Evrensel Mesaj Gönder", "Emoji Yağmuru",
+    "Otomatik Karşılama", "Karşılama Mesajını Düzenle", "Hacker Chat Şablonu"
 ];
 for (var hIdx = 0; hIdx < kLegacyHideRows.length; hIdx++) hideRow(kLegacyHideRows[hIdx]);
 
@@ -1531,86 +1537,6 @@ addBtnIn("🎨", "ai_dream_car", "🎨 AI Hayal Et -> Arabaya Bas (Doğal Dil Ta
                         " | Cam: " + (cfg.darkGlass ? "Koyu" : "Normal") +
                         "\n\n✅ SENDE + HERKESTE anında uygulandı!");
                 }
-            });
-        }
-    );
-});
-
-// 🤖 AI Co-Pilot (Sideload-Uyumlu Doğal Dil Komutanı)
-addBtnIn("💬", "ai_copilot", "🤖 AI Co-Pilot (Doğal Dille Çoklu Mod Kontrolü)", "gold", function () {
-    if (!FEW1N.aiAsk) {
-        FEW1N.alert("⚠️ v123.0 Gerekli", "Bu AI Ajanı için v123.0 dylib güncellemesini kur.");
-        return;
-    }
-    FEW1N.prompt(
-        "🤖 AI Co-Pilot Komutanı",
-        "Ne yapmamı istersin? (Birden fazla şey yazabilirsin)\nÖrn: '60 fps aç, odayı üste taşı, master al, krom yap'",
-        "60 fps aç ve odayı üste taşı",
-        "",
-        function (cmd) {
-            if (!cmd || !cmd.trim()) return;
-            var sys = "Sen FEW1N Mod Co-Pilot'sun. Kullanici emrini SADECE JSON olarak cevir: {\"cmds\":[...]}. " +
-                "Gecerli komutlar: \"fps60\", \"cool45\", \"maxsharp\", \"room_top\", \"claim_master\", \"chrome_on\", \"chrome_off\", " +
-                "\"glass_dark\", \"glass_clear\", \"ai_mod_on\", \"ai_mod_off\", \"auto_ban_on\", \"auto_ban_off\", \"rainbow_on\", \"rainbow_off\".";
-            FEW1N.aiAsk(sys, cmd.trim(), true, function (reply, err) {
-                if (!reply) { FEW1N.alert("⚠️ AI Hatası", err || "API key kontrol et."); return; }
-                var obj = null;
-                try { obj = JSON.parse(reply); } catch (e) {}
-                var list = (obj && obj.cmds && obj.cmds.length) ? obj.cmds : [];
-                if (list.length === 0) { FEW1N.alert("🤖 Anlaşılamadı", "Desteklenen komut bulunamadı."); return; }
-                var done = [];
-                for (var i = 0; i < list.length; i++) {
-                    var c = String(list[i]);
-                    if (c === "fps60") { applyURPGraphicsProfile({ fps: 60, renderScale: 0.85, shadowDist: 30, shadowRes: 1024, cascades: 1, lodBias: 0.9, reflQ: 1, hdr: false, fxaa: true, addLights: 2, label: "⚡ 60 FPS" }); done.push("⚡ 60 FPS FSR"); }
-                    else if (c === "cool45") { applyURPGraphicsProfile({ fps: 45, renderScale: 0.72, shadowDist: 15, shadowRes: 512, cascades: 1, lodBias: 0.7, reflQ: 0, hdr: false, fxaa: false, addLights: 1, label: "❄️ Soğutma" }); done.push("❄️ Soğutma 45 FPS"); }
-                    else if (c === "maxsharp") { applyURPGraphicsProfile({ fps: 60, renderScale: 1.0, shadowDist: 45, shadowRes: 1024, cascades: 2, lodBias: 1.0, reflQ: 1, hdr: true, fxaa: true, addLights: 3, label: "🎨 Max Netlik" }); done.push("🎨 Max Netlik"); }
-                    else if (c === "room_top") { boostMyRoomToTop(true); done.push("🏆 Oda En Üste"); }
-                    else if (c === "claim_master") { FEW1N.claimMaster(); done.push("👑 Master Alındı"); }
-                    else if (c === "chrome_on") { applyAndSaveToMyCar("", JSON.stringify({ tuners: [{ key: "Chrome", value: "1" }] }), false); done.push("✨ Krom AÇIK"); }
-                    else if (c === "chrome_off") { applyAndSaveToMyCar("", JSON.stringify({ tuners: [{ key: "Chrome", value: "0" }] }), false); done.push("✨ Krom KAPALI"); }
-                    else if (c === "glass_dark") { applyAndSaveToMyCar("", JSON.stringify({ tuners: [{ key: "GlassColor", value: "{\"r\":0,\"g\":0,\"b\":0,\"a\":0.96}" }] }), false); done.push("🕶️ Koyu Cam"); }
-                    else if (c === "glass_clear") { applyAndSaveToMyCar("", JSON.stringify({ tuners: [{ key: "GlassColor", value: "{\"r\":0,\"g\":0,\"b\":0,\"a\":0.25}" }] }), false); done.push("🕶️ Şeffaf Cam"); }
-                    else if (c === "ai_mod_on") { g_aiModOn = true; done.push("🛡️ AI Mod AÇIK"); }
-                    else if (c === "ai_mod_off") { g_aiModOn = false; done.push("🛡️ AI Mod KAPALI"); }
-                    else if (c === "auto_ban_on") { g_autoBanVkOn = true; done.push("🗳️ Oto Ban AÇIK"); }
-                    else if (c === "auto_ban_off") { g_autoBanVkOn = false; done.push("🗳️ Oto Ban KAPALI"); }
-                    else if (c === "rainbow_on") { g_rainbowPaintOn = true; done.push("🌈 Gökkuşağı Boya AÇIK"); }
-                    else if (c === "rainbow_off") { g_rainbowPaintOn = false; done.push("🌈 Gökkuşağı Boya KAPALI"); }
-                }
-                syncLiveTickActive();
-                FEW1N.alert("🤖 Co-Pilot Tamamladı!", done.length ? ("Uygulananlar:\n• " + done.join("\n• ")) : "Hiçbir komut uygulanamadı.");
-            });
-        }
-    );
-});
-
-// 🌍 AI Chat Çevirmen (Türkçe -> İngilizce/Rusça/Arapça/Almanca direkt odaya yolla)
-addBtnIn("💬", "ai_translate_send", "🌍 AI Çevir & Odaya Gönder (en/ru/ar/de: mesaj)", "cyan", function () {
-    if (!FEW1N.aiAsk || !FEW1N.sendChat) {
-        FEW1N.alert("⚠️ v123.0 Gerekli", "Bu AI Ajanı için v123.0 dylib güncellemesini kur.");
-        return;
-    }
-    FEW1N.prompt(
-        "🌍 AI Çevir & Odaya Gönder",
-        "Örn: 'ru: yarışalım mı?' veya 'en: araban çok güzel' (dil yazmazsan İngilizce çevirir):",
-        "ru: yarışalım mı?",
-        "",
-        function (txt) {
-            if (!txt || !txt.trim()) return;
-            var s = txt.trim();
-            var lang = "English";
-            var body = s;
-            var m = s.match(/^(en|ru|ar|de|fr|es|tr)\s*:\s*(.+)$/i);
-            if (m) {
-                var map = { en: "English", ru: "Russian", ar: "Arabic", de: "German", fr: "French", es: "Spanish", tr: "Turkish" };
-                lang = map[m[1].toLowerCase()] || "English";
-                body = m[2].trim();
-            }
-            var sys = "Translate the user's racing game chat message naturally into " + lang + ". Return ONLY the translated text, short and casual, no quotes or explanations.";
-            FEW1N.aiAsk(sys, body, false, function (reply, err) {
-                if (!reply) { FEW1N.alert("⚠️ Çeviri Hatası", err || "API key kontrol et."); return; }
-                FEW1N.sendChat(reply);
-                FEW1N.alert("🌍 Gönderildi (" + lang + ")", reply);
             });
         }
     );
