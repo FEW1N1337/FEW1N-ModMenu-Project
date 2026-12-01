@@ -11598,10 +11598,6 @@ static UIViewController* few1n_topVC(void) {
     objc_setAssociatedObject(hint, "adv", @(22.0), OBJC_ASSOCIATION_RETAIN);
     y += 22;
 
-    y = [self toggle:@"🤖  Otopilot / Otomatik Makas (Raycast AI)" sub:@"Physics.Raycast ile trafikten otomatik makas atar" key:@"autopilot" atY:y action:@selector(tapAutopilot)];
-    y = [self actionRow:@"⚙️  Otopilot Hız & Makas Modu Ayarla" color:C_CYAN atY:y action:@selector(editAutopilotSettings)];
-    y = [self toggle:@"💨  Sonsuz NOS" sub:@"Nitro miktarını sürekli %100 tutar" key:@"infnos" atY:y action:@selector(tapInfNos)];
-    y = [self toggle:@"👻  Senkronize Ghost Mod (noHit)" sub:@"Photon noHit property — diğer oyuncuların aracından geç" key:@"ghostnohit" atY:y action:@selector(tapGhostNoHit)];
     y = [self toggle:@"\U0001F681  Uçuş (Havada Sürüş)" sub:@"Gaz = ileri it, direksiyon = havada dön" key:@"fly" atY:y action:@selector(tapFly)];
     y = [self toggle:@"\U0001F6E9  Uçuşta Otomatik Gaz" sub:@"Otomatik ileri gider, parmak sadece direksiyonda" key:@"flyauto" atY:y action:@selector(tapFlyAuto)];
     y = [self toggle:@"\U0001F579  Uçuş Kumandası (D-Pad)" sub:@"Ekranda yön butonlarıyla uç" key:@"flypad" atY:y action:@selector(tapFlyPad)];
@@ -11636,13 +11632,6 @@ static UIViewController* few1n_topVC(void) {
     // 6) 👑 TROLL & DİĞER OYUNCULARA UYGULA
     // ========================================================================
     y = [self header:@"👑  TROLL & DİĞER OYUNCULAR" atY:y];
-    y = [self actionRow:@"🦖  Başkasının / Herkesin Araba Boyutunu Değiştir" color:C_RED atY:y action:@selector(v18RemoteScaleMenu)];
-    y = [self actionRow:@"🙃  Başkasının / Herkesin Arabasını Ters Çevir 180°" color:C_RED atY:y action:@selector(v18RemoteFlipMenu)];
-    y = [self actionRow:@"👻  Başkasının / Herkesin Aracında Respawn Hayalet" color:C_GOLD atY:y action:@selector(v18RemoteGhostMenu)];
-    y = [self actionRow:@"🔥  Başkasının / Herkesin Plakasını Bas (Zipper)" color:C_RED atY:y action:@selector(v19RemotePlateZipperMenu)];
-    y = [self toggle:@"🔄  Sahne Değişince Oto-Plaka Bas" sub:@"Harita değişip araçlar doğunca herkese otomatik plaka basar" key:@"autoremoteplate" atY:y action:@selector(tapAutoRemotePlateScene)];
-    y = [self actionRow:@"🎨  Başkasının / Herkesin Plaka & Tuning'ini Değiştir" color:C_GOLD atY:y action:@selector(v18RemoteTuningMenu)];
-    y = [self actionRow:@"🚗  Aracını Ona Ver (Senin Aracın Onda Olsun)" color:C_GOLD atY:y action:@selector(copyCarPick)];
     y = [self actionRow:@"🚀  Oyuncuyu Zıplat / Fırlat / Uzaya At" color:C_RED atY:y action:@selector(launchPlayerPick)];
     y = [self actionRow:@"🔒  Sürekli Fırlat / Kilit (Seç — Aç/Kapa)" color:C_RED atY:y action:@selector(lockLaunchPick)];
     y = [self actionRow:@"🌪️  Herkesi Fırlat (Mass — Tek Tuş)" color:C_RED atY:y action:@selector(massLaunch)];
@@ -11658,14 +11647,11 @@ static UIViewController* few1n_topVC(void) {
     y = [self actionRow:@"🎯  Oyuncuyu Troll Konumuna Işınla" color:C_RED atY:y action:@selector(teleportToSavedPick)];
     y = [self actionRow:@"🧲  Herkesi Troll Konumuna Topla" color:C_RED atY:y action:@selector(massGatherSaved)];
     y = [self actionRow:@"🚧  Trafik Fırlat (Önüne Trafik Aracı)" color:C_RED atY:y action:@selector(trafficStrike)];
-    y = [self actionRow:@"🏷️  Başkasının İsmini Değiştir (Seç)" color:C_RED atY:y action:@selector(changeNamePick)];
     y = [self actionRow:@"🏁  Oyuncuyu Zorla Kazandır (Seç)" color:C_RED atY:y action:@selector(forceWinPick)];
     y = [self actionRow:@"🏁  Formasyon & Canlı Drag Yarışı (3-2-1-GO)" color:C_GOLD atY:y action:@selector(v126FormationDragMenu)];
     y = [self actionRow:@"🛸  Oyuncu Orbit / Konvoy Kilidi (Seç)" color:C_CYAN atY:y action:@selector(v126OrbitFollowMenu)];
     y = [self actionRow:@"🚘  Seçili Oyuncuya Trafik Eskortu (Herkeste)" color:C_GOLD atY:y action:@selector(v126TargetTrafficEscortPick)];
     y = [self actionRow:@"🎨  Seçili Oyuncuya Boya & Plaka Yayını (RPC)" color:C_ON atY:y action:@selector(v126TargetPaintPlatePick)];
-    y = [self actionRow:@"💣  Oda Patlatma (Odadakileri Düşür)" color:C_RED atY:y action:@selector(tapRoomExplode)];
-    y = [self actionRow:@"🧬  Photon Property Enjektörü (Gelişmiş)" color:C_RED atY:y action:@selector(injectPropertyPick)];
 
     // ========================================================================
     // 7) 🚦 TRAFİK, HARİTA & DÜNYA
@@ -11677,15 +11663,6 @@ static UIViewController* few1n_topVC(void) {
     y = [self actionRow:@"🧹  Trafik Senkron Temizleyici (Tek Tık)" color:C_GOLD atY:y action:@selector(syncClearTraffic)];
     y = [self toggle:@"🧹  Sürekli Trafik Senkron Temizleyici" sub:@"DisableTrafficvehicleRPC + SimpleClearRPC ile yolu sürekli temiz tutar" key:@"autotrafclear" atY:y action:@selector(tapAutoTrafficSyncClear)];
     y = [self actionRow:@"🚘  Trafik Aracı Bas (Herkeste)" color:C_GOLD atY:y action:@selector(syncSpawnTrafficPick)];
-    y = [self actionRow:@"🚘  Tüm Trafik Araçlarına Plakanı Bas" color:C_GOLD atY:y action:@selector(v16TrafficPlatesPrompt)];
-    y = [self toggle:@"🚧  Highway Bariyer Korumasını Kapat" sub:@"Bariyerden geri sekme korumasını kaldırır" key:@"nobarrierprot" atY:y action:@selector(tapNoBarrierProt)];
-    y = [self toggle:@"🚘  Highway Sahte Karşı Trafiği Kapat" sub:@"Sahte karşı şerit trafiğini kapatır" key:@"nofaketraffic" atY:y action:@selector(tapNoFakeTraffic)];
-    y = [self toggle:@"🗺️  Tüm Haritaların Kilidini Aç" sub:@"Mesafe (KM) kilitli tüm haritaları açar" key:@"unlockallmaps" atY:y action:@selector(tapUnlockAllMaps)];
-    y = [self actionRow:@"⛈️  Odadaki Herkeste Yağmur & Gece/Gündüz" color:C_ON atY:y action:@selector(v18RoomWeatherMenu)];
-    y = [self actionRow:@"🌤️  Hava Durumu & Zaman Seç (Yerel)" color:C_ON atY:y action:@selector(changeWeatherOnly)];
-    y = [self actionRow:@"⛈️  Şimşek Fırtınası / THOR" color:C_CYAN atY:y action:@selector(v15ThunderstormMenu)];
-    y = [self toggle:@"💧  Islak Ayna Asfalt" sub:@"Güneşliyken bile asfaltı ıslak ayna gibi parlatır" key:@"wetasphalt" atY:y action:@selector(tapWetAsphalt)];
-    y = [self toggle:@"🌧️  Kamera Lensi Yağmur Damlası" sub:@"Ekrana sinematik su damlası efekti ekler" key:@"lensrain" atY:y action:@selector(tapLensRain)];
 
     // ========================================================================
     // 8) 🎥 KAMERA, PERFORMANS & GRAFİK

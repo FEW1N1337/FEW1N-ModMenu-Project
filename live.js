@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.12 — MENÜ TEMİZLİĞİ + ÜCRETSİZ ÇEVİRİ + OTO BAN FİX
+// FEW1N LIVE OTA SCRIPT (live.js) v6.13 — MENÜ TEMİZLİĞİ (23 SATIR) + ÜCRETSİZ ÇEVİRİ
 // ============================================================================
 
-FEW1N.setMeta("6.12", "🧹 Menü Temizliği (15 Satır Gizlendi) + 🌍 Ücretsiz Çeviri + 🚫 Oto Ban Fix + 🚀 DLSS 4");
+FEW1N.setMeta("6.13", "🧹 Menü Temizliği (+23 Satır Silindi) + 🌍 Ücretsiz Çeviri + 🚫 Oto Ban Fix + 🚀 DLSS 4");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -337,7 +337,14 @@ var kLegacyHideRows = [
     "1000+ km/h Motor", "Anında Fren", "Çekiş Sistemi (AWD", "F1 Downforce",
     "ABS / ESP / TCS", "Crab Walk / 4WS", "Drift Modu", "Hız Sabitleyici", "Sabit Hız Ayarla",
     "NOS Süper Güç", "Sonsuz Yakıt", "Max RPM (Turbo)", "Motor Ölmez",
-    "Godmode (Kaza Yapma)", "Hasar Yok (il2cpp V2)", "No-Clip (Araçlardan Geç)"
+    "Godmode (Kaza Yapma)", "Hasar Yok (il2cpp V2)", "No-Clip (Araçlardan Geç)",
+    "Otopilot / Otomatik Makas", "Otopilot Hız & Makas", "Sonsuz NOS", "Senkronize Ghost Mod",
+    "Araba Boyutunu Değiştir", "Arabasını Ters Çevir 180", "Respawn Hayalet",
+    "Plakasını Bas (Zipper)", "Sahne Değişince Oto-Plaka", "Plaka & Tuning'ini Değiştir",
+    "Aracını Ona Ver", "Başkasının İsmini Değiştir", "Oda Patlatma", "Photon Property Enjektörü",
+    "Tüm Trafik Araçlarına Plakanı Bas", "Highway Bariyer Korumasını", "Highway Sahte Karşı Trafiği",
+    "Tüm Haritaların Kilidini Aç", "Odadaki Herkeste Yağmur", "Hava Durumu & Zaman Seç",
+    "Şimşek Fırtınası / THOR", "Islak Ayna Asfalt", "Kamera Lensi Yağmur Damlası"
 ];
 for (var hIdx = 0; hIdx < kLegacyHideRows.length; hIdx++) hideRow(kLegacyHideRows[hIdx]);
 
