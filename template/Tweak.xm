@@ -11598,25 +11598,9 @@ static UIViewController* few1n_topVC(void) {
     objc_setAssociatedObject(hint, "adv", @(22.0), OBJC_ASSOCIATION_RETAIN);
     y += 22;
 
-    y = [self toggle:@"🚀  1000+ km/h Motor & 500 Geri Vites" sub:@"Tork 6000NM, 14000 RPM, 0sn vites, Limiter kapalı" key:@"superengine1000" atY:y action:@selector(tapSuperEngine1000)];
-    y = [self toggle:@"🛑  Anında Fren (Instant Brake)" sub:@"Frene dokunduğun an araç 0 km/h durur" key:@"instantbrake" atY:y action:@selector(tapInstantBrake)];
-    y = [self actionRow:@"⚙️  Çekiş Sistemi (AWD / RWD / FWD)" color:C_CYAN atY:y action:@selector(v15DriveTypeMenu)];
-    y = [self toggle:@"🏎️  F1 Downforce & Sıfır Hava Direnci" sub:@"5000 Downforce (yola yapışır), 0 rüzgar direnci" key:@"f1downforce" atY:y action:@selector(tapF1Downforce)];
-    y = [self actionRow:@"🛞  ABS / ESP / TCS Sürüş Destekleri" color:C_CYAN atY:y action:@selector(v16StabilityMenu)];
-    y = [self actionRow:@"🦀  Crab Walk / 4WS Direksiyon" color:C_ON atY:y action:@selector(v15CrabWalkMenu)];
-    y = [self toggle:@"🧊  Drift Modu (Kusursuz Kayma)" sub:@"il2cpp fizik ile yan kayma koruması" key:@"drift" atY:y action:@selector(tapDrift)];
-    y = [self toggle:@"🚗  Hız Sabitleyici (Cruise Control)" sub:@"Gaza basmadan belirlenen hızda gider" key:@"cruise" atY:y action:@selector(tapCruise)];
-    y = [self actionRow:@"✏️  Sabit Hız Ayarla (km/h)" color:C_CYAN atY:y action:@selector(editCruiseSpeed)];
     y = [self toggle:@"🤖  Otopilot / Otomatik Makas (Raycast AI)" sub:@"Physics.Raycast ile trafikten otomatik makas atar" key:@"autopilot" atY:y action:@selector(tapAutopilot)];
     y = [self actionRow:@"⚙️  Otopilot Hız & Makas Modu Ayarla" color:C_CYAN atY:y action:@selector(editAutopilotSettings)];
     y = [self toggle:@"💨  Sonsuz NOS" sub:@"Nitro miktarını sürekli %100 tutar" key:@"infnos" atY:y action:@selector(tapInfNos)];
-    y = [self toggle:@"🚀  NOS Süper Güç (8x İtiş)" sub:@"Nitro bitmez + 8x itiş gücü (torqueMultiplier)" key:@"nossuper" atY:y action:@selector(tapNosSuper)];
-    y = [self toggle:@"⛽  Sonsuz Yakıt" sub:@"Yakıt bitmez (consumption = 0)" key:@"inffuel" atY:y action:@selector(tapInfFuel)];
-    y = [self toggle:@"🚀  Max RPM (Turbo)" sub:@"RCCP_Engine override + engineRPM = 9000" key:@"maxrpm" atY:y action:@selector(tapMaxRpm)];
-    y = [self toggle:@"🔥  Motor Ölmez" sub:@"Motor asla stop etmez (engineRunning = true)" key:@"immortalengine" atY:y action:@selector(tapImmortalEngine)];
-    y = [self toggle:@"\U0001F6E1  Godmode (Kaza Yapma)" sub:@"Trafiğe çarpsan bile kaza yapmazsın" key:@"godmode" atY:y action:@selector(tapGodmode)];
-    y = [self toggle:@"🛡️  Hasar Yok (il2cpp V2)" sub:@"Araç hasar ve deformasyon almaz" key:@"nodamagev2" atY:y action:@selector(tapNoDamageV2)];
-    y = [self toggle:@"\U0001F47B  No-Clip (Araçlardan Geç)" sub:@"Trafik ve engellerden fiziksel olarak geçersin" key:@"noclip" atY:y action:@selector(tapNoClip)];
     y = [self toggle:@"👻  Senkronize Ghost Mod (noHit)" sub:@"Photon noHit property — diğer oyuncuların aracından geç" key:@"ghostnohit" atY:y action:@selector(tapGhostNoHit)];
     y = [self toggle:@"\U0001F681  Uçuş (Havada Sürüş)" sub:@"Gaz = ileri it, direksiyon = havada dön" key:@"fly" atY:y action:@selector(tapFly)];
     y = [self toggle:@"\U0001F6E9  Uçuşta Otomatik Gaz" sub:@"Otomatik ileri gider, parmak sadece direksiyonda" key:@"flyauto" atY:y action:@selector(tapFlyAuto)];
