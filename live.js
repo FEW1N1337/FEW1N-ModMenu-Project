@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.15 — 60Hz PHOTON SYNC + CANLI ODA/OYUNCU BULUCU
+// FEW1N LIVE OTA SCRIPT (live.js) v6.16 — 35 KM KİLİT AÇICI + 60Hz PHOTON SYNC
 // ============================================================================
 
-FEW1N.setMeta("6.15", "🏎️ 60Hz Ultra-Akıcı Photon Sync + 🔍 Canlı Oda/Oyuncu & Bölge Bulucu + 🌍 Ücretsiz Çeviri");
+FEW1N.setMeta("6.16", "🛣️ 35 KM Kilidi Aç (Anında 50 KM) + 🏎️ 60Hz Photon Sync + 🔍 Oda/Bölge Bulucu");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -2034,6 +2034,57 @@ addBtnIn("ODA", "photon_server_radar", "🌍 Sunucu / Ping Monitörü & Bölge D
     });
 });
 
-// v6.15: Aktif JS işleri varsa native liveTick'i açık tut
+// ============================================================================
+// v6.16: 35 KM ONLINE KİLİT AÇICI (cyt.myl + TotalDistanceMeters11)
+// ============================================================================
+addBtnIn("ODA", "unlock_35km_instant", "🛣️ 35 KM Kilidini Aç (Anında 50 KM Bas — Online Aç)", "gold", function () {
+    var beforeM = 0;
+    try { beforeM = Number(FEW1N.invoke("", "", "cyt", "myj", [])) || 0; } catch (e) {}
+
+    // 1) Önce doğrudan oyun metodunu dene (cyt.myl(50000))
+    try { FEW1N.invoke("", "", "cyt", "myl", [50000.0]); } catch (e) {}
+    var curM = 0;
+    try { curM = Number(FEW1N.invoke("", "", "cyt", "myj", [])) || 0; } catch (e) {}
+
+    // 2) Eğer tek seferde büyük delta sınırı (ohv/ohx) varsa 200m'lik adımlarla tamamla
+    if (curM < 36000) {
+        for (var i = 0; i < 200; i++) {
+            try { FEW1N.invoke("", "", "cyt", "myl", [200.0]); } catch (e) { break; }
+            if ((i % 25) === 24) {
+                try { curM = Number(FEW1N.invoke("", "", "cyt", "myj", [])) || curM; } catch (e) {}
+                if (curM >= 40000) break;
+            }
+        }
+        try { curM = Number(FEW1N.invoke("", "", "cyt", "myj", [])) || curM; } catch (e) {}
+    }
+
+    // 3) Yedek: PlayerPrefs TotalDistanceMeters11 direkt yaz + kaydet
+    var ppWritten = false;
+    if (curM < 36000) {
+        try {
+            FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "SetFloat", ["TotalDistanceMeters11", 50000.0]);
+            FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "Save", []);
+            ppWritten = true;
+            // Oyun içi statik önbelleği yeniden yüklemeyi dene
+            try { FEW1N.invoke("", "", "cyt", "mym", []); } catch (e) {}
+            try { curM = Number(FEW1N.invoke("", "", "cyt", "myj", [])) || curM; } catch (e) {}
+        } catch (e) {}
+    } else {
+        try { FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "Save", []); } catch (e) {}
+    }
+
+    var unlocked = false;
+    try { unlocked = !!FEW1N.invoke("", "", "cyt", "myk", []); } catch (e) {}
+
+    var bKm = (beforeM / 1000.0).toFixed(1);
+    var aKm = (curM / 1000.0).toFixed(1);
+    FEW1N.log("🛣️ [35KM] " + bKm + " km -> " + aKm + " km | unlocked=" + unlocked + " pp=" + ppWritten);
+    FEW1N.alert("🛣️ 35 KM Kilit Durumu",
+        "Önceki Mesafe: " + bKm + " km\n" +
+        "Yeni Mesafe: " + aKm + " km\n" +
+        "35 KM Kilidi: " + (unlocked || curM >= 35000 ? "✅ AÇIK" : (ppWritten ? "✅ Kaydedildi (Oyunu yeniden başlat)" : "⚠️ Kontrol Et")));
+});
+
+// v6.16: Aktif JS işleri varsa native liveTick'i açık tut
 syncLiveTickActive();
 
