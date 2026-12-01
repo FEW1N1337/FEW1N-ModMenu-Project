@@ -6652,6 +6652,135 @@ static bool few1n_syncSpawnBatchTraffic(int mode) {
 }
 
 // ============================================================================
+// v128.8: HERKESTE GORUNUR PHOTON KLON ARAC SPAWN (PhotonNetwork.Instantiate + Destroy)
+// ============================================================================
+static NSMutableArray<NSValue*> *g_photonClones = nil;
+
+static NSArray<NSString*> *few1n_photonPoolPrefabs(void) {
+    NSMutableOrderedSet<NSString*> *out = [NSMutableOrderedSet orderedSet];
+    @try {
+        // 1) Kendi aracimizin GameObject adindan (Clone) temizleyerek ekle
+        if (unityAlive(g_rb)) {
+            void* compCls = few1n_classAnyImage("UnityEngine", "Component");
+            void* objCls  = few1n_classAnyImage("UnityEngine", "Object");
+            void* mGetGo  = compCls ? i_class_get_method_from_name(compCls, "get_gameObject", 0) : NULL;
+            void* mGetNm  = objCls ? i_class_get_method_from_name(objCls, "get_name", 0) : NULL;
+            if (mGetGo && mGetNm) {
+                void* go = few1n_safeInvoke(mGetGo, g_rb, NULL);
+                if (unityAlive(go)) {
+                    void* nmObj = few1n_safeInvoke(mGetNm, go, NULL);
+                    if (few1n_isStringObj(nmObj)) {
+                        NSString *nm = readStr(nmObj);
+                        nm = [nm stringByReplacingOccurrencesOfString:@"(Clone)" withString:@""];
+                        nm = [nm stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                        if (nm.length > 0) [out addObject:nm];
+                    }
+                }
+            }
+        }
+        // 2) PhotonNetwork.PrefabPool (DefaultPool.ResourceCache @ 0x10) icindeki tum gercek prefabId'leri oku
+        void* pnCls = few1n_classAnyImage("Photon.Pun", "PhotonNetwork");
+        if (!pnCls) pnCls = few1n_classAnyImage("", "PhotonNetwork");
+        void* mPool = pnCls ? i_class_get_method_from_name(pnCls, "get_PrefabPool", 0) : NULL;
+        if (mPool) {
+            void* pool = few1n_safeInvoke(mPool, NULL, NULL);
+            if (ptrOk(pool)) {
+                void* dict = few1n_rdPtr(pool, 0x10);
+                if (ptrOk(dict)) {
+                    void* entries = few1n_rdPtr(dict, 0x18);
+                    int cnt = few1n_rdI32(dict, 0x20, 0);
+                    if (ptrOk(entries) && cnt > 0) {
+                        int arrLen = few1n_rdI32(entries, 0x18, 0);
+                        if (cnt > arrLen) cnt = arrLen;
+                        if (cnt > 64) cnt = 64;
+                        for (int i = 0; i < cnt; i++) {
+                            uintptr_t eBase = (uintptr_t)entries + 0x20 + (uintptr_t)i * 0x18;
+                            if (!few1n_memOk((void*)eBase) || !few1n_memOk((void*)(eBase + 0x10))) break;
+                            int hc = *(int*)eBase;
+                            if (hc < 0) continue;
+                            void* keyStr = *(void**)(eBase + 0x08);
+                            if (few1n_isStringObj(keyStr)) {
+                                NSString *k = readStr(keyStr);
+                                if (k.length > 0 && k.length < 120) [out addObject:k];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } @catch (...) {}
+    return [out array];
+}
+
+static void* few1n_photonSpawnClone(NSString *prefabName, float fwdDist, float sideDist) {
+    if (!unityAlive(g_rb) || !i_runtime_invoke || !i_class_get_method_from_name) return NULL;
+    NSArray<NSString*> *poolList = few1n_photonPoolPrefabs();
+    NSString *targetPrefab = (prefabName.length > 0) ? prefabName : (poolList.count > 0 ? poolList.firstObject : nil);
+    if (!targetPrefab.length) return NULL;
+
+    void* pnCls = few1n_classAnyImage("Photon.Pun", "PhotonNetwork");
+    if (!pnCls) pnCls = few1n_classAnyImage("", "PhotonNetwork");
+    if (!pnCls) return NULL;
+    void* mInst = i_class_get_method_from_name(pnCls, "Instantiate", 5);
+    if (!mInst) return NULL;
+
+    @try {
+        Vec3 myPos = {0,0,0};
+        if (!rbGetPosIl(g_rb, &myPos)) return NULL;
+        Vec3 fwd = {0,0,1};
+        few1n_fwd(g_rb, &fwd);
+        float flen = sqrtf(fwd.x * fwd.x + fwd.z * fwd.z);
+        if (flen > 0.001f) { fwd.x /= flen; fwd.z /= flen; } else { fwd.x = 0.0f; fwd.z = 1.0f; }
+        Vec3 right = { fwd.z, 0.0f, -fwd.x };
+        Vec3 spawnPos = {
+            myPos.x + fwd.x * fwdDist + right.x * sideDist,
+            myPos.y + 0.55f,
+            myPos.z + fwd.z * fwdDist + right.z * sideDist
+        };
+        float yaw = atan2f(fwd.x, fwd.z);
+        Quaternion rot = { 0.0f, sinf(yaw * 0.5f), 0.0f, cosf(yaw * 0.5f) };
+        uint8_t grp = 0;
+        void* pStr = mkStr(targetPrefab);
+        if (!ptrOk(pStr)) return NULL;
+        void* args[5] = { pStr, &spawnPos, &rot, &grp, NULL };
+        bool crashed = false;
+        void* go = few1n_guardedInvoke(mInst, NULL, args, &crashed);
+        if (!crashed && unityAlive(go)) {
+            if (!g_photonClones) g_photonClones = [NSMutableArray array];
+            [g_photonClones addObject:[NSValue valueWithPointer:go]];
+            FLog([NSString stringWithFormat:@"🚗 Photon Klon Spawn OK: %@ @ (%.1f,%.1f,%.1f)", targetPrefab, spawnPos.x, spawnPos.y, spawnPos.z]);
+            return go;
+        }
+    } @catch (...) {}
+    return NULL;
+}
+
+static int few1n_photonDestroyClones(void) {
+    if (!g_photonClones || g_photonClones.count == 0) return 0;
+    void* pnCls = few1n_classAnyImage("Photon.Pun", "PhotonNetwork");
+    if (!pnCls) pnCls = few1n_classAnyImage("", "PhotonNetwork");
+    if (!pnCls) { [g_photonClones removeAllObjects]; return 0; }
+    const char* prmGo[1] = { "GameObject" };
+    void* mDest = few1n_methodBySig(pnCls, "Void", prmGo, 1, 0);
+    if (!mDest) mDest = i_class_get_method_from_name(pnCls, "Destroy", 1);
+    int removed = 0;
+    @try {
+        for (NSValue *val in [g_photonClones copy]) {
+            void* go = [val pointerValue];
+            if (mDest && unityAlive(go)) {
+                void* args[1] = { go };
+                bool crashed = false;
+                few1n_guardedInvoke(mDest, NULL, args, &crashed);
+                if (!crashed) removed++;
+            }
+        }
+    } @catch (...) {}
+    [g_photonClones removeAllObjects];
+    FLog([NSString stringWithFormat:@"🗑️ Photon Klon Temizlik: %d arac silindi", removed]);
+    return removed;
+}
+
+// ============================================================================
 // v126.0: FORMASYON & DRAG YARISI + ORBIT/KONVOY KILIDI + HEDEF TRAFIK ESKORTU
 // ============================================================================
 static BOOL few1n_sendRoomChat(NSString *message);
@@ -8396,6 +8525,7 @@ static id few1n_liveInvokeInternal(NSString *objHandle, NSString *ns, NSString *
     uint8_t bv[16] = {0};
     Vec3 vv[16];
     Color4 cv[16];
+    Quaternion qv[16];
     void* argPtrs[16] = {0};
 
     for (int i = 0; i < argc; i++) {
@@ -8414,6 +8544,9 @@ static id few1n_liveInvokeInternal(NSString *objHandle, NSString *ns, NSString *
             if (ptn && strstr(ptn, "Color")) {
                 cv[i] = (Color4){ [d[@"r"] floatValue], [d[@"g"] floatValue], [d[@"b"] floatValue], d[@"a"] ? [d[@"a"] floatValue] : 1.0f };
                 argPtrs[i] = &cv[i];
+            } else if (ptn && strstr(ptn, "Quaternion")) {
+                qv[i] = (Quaternion){ [d[@"x"] floatValue], [d[@"y"] floatValue], [d[@"z"] floatValue], d[@"w"] ? [d[@"w"] floatValue] : 1.0f };
+                argPtrs[i] = &qv[i];
             } else {
                 vv[i] = (Vec3){ [d[@"x"] floatValue], [d[@"y"] floatValue], [d[@"z"] floatValue] };
                 argPtrs[i] = &vv[i];
@@ -8932,6 +9065,16 @@ static void few1n_liveSetupContext(void) {
         Vec3 o = { (float)ox, (float)oy, (float)oz };
         Vec3 d = few1n_v3Norm((Vec3){ (float)dx, (float)dy, (float)dz });
         return few1n_physicsRaycast(o, d, (float)maxDist) ? YES : NO;
+    };
+    api[@"photonPrefabs"] = ^NSArray*(void) {
+        return few1n_photonPoolPrefabs() ?: @[];
+    };
+    api[@"photonSpawn"] = ^NSString*(NSString *prefabName, double fwdDist, double sideDist) {
+        void* go = few1n_photonSpawnClone(prefabName, (float)fwdDist, (float)sideDist);
+        return ptrOk(go) ? (few1n_ptrToHandle(go) ?: @"") : @"";
+    };
+    api[@"photonDestroyClones"] = ^int(void) {
+        return few1n_photonDestroyClones();
     };
 
     // 2) Genel Async HTTP Fetch (Dis API, ceviri, webhook, bulut config)
@@ -10677,6 +10820,7 @@ static void h_roomLineSetup(void* self, void* a, void* b, unsigned char c, unsig
 - (void)v126OrbitFollowMenu;
 - (void)v126TargetTrafficEscortPick;
 - (void)v126TargetPaintPlatePick;
+- (void)v128PhotonCloneMenu;
 - (void)copyCarPick;             // v114.69
 - (void)stealCarPick;            // v114.70
 - (void)becomeRealMasterMap;     // v114.72
@@ -11652,6 +11796,7 @@ static UIViewController* few1n_topVC(void) {
     y = [self actionRow:@"🛸  Oyuncu Orbit / Konvoy Kilidi (Seç)" color:C_CYAN atY:y action:@selector(v126OrbitFollowMenu)];
     y = [self actionRow:@"🚘  Seçili Oyuncuya Trafik Eskortu (Herkeste)" color:C_GOLD atY:y action:@selector(v126TargetTrafficEscortPick)];
     y = [self actionRow:@"🎨  Seçili Oyuncuya Boya & Plaka Yayını (RPC)" color:C_ON atY:y action:@selector(v126TargetPaintPlatePick)];
+    y = [self actionRow:@"🚗  Klon Araç Spawn (Herkeste Görünür)" color:C_GOLD atY:y action:@selector(v128PhotonCloneMenu)];
 
     // ========================================================================
     // 7) 🚦 TRAFİK, HARİTA & DÜNYA
@@ -19072,6 +19217,58 @@ static void few1n_joinTargetRoom(NSString *nm) {
         [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
         [self present:ac];
     }];
+}
+
+// v128.8: Herkeste Gorunur Photon Klon Arac Spawn (PhotonNetwork.Instantiate + Destroy)
+- (void)v128PhotonCloneMenu {
+    NSArray<NSString*> *prefabs = few1n_photonPoolPrefabs();
+    NSUInteger activeCnt = g_photonClones ? g_photonClones.count : 0;
+    NSString *defName = (prefabs.count > 0) ? prefabs.firstObject : @"(bulunamadı)";
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"🚗 Photon Klon Araç (Herkeste)"
+        message:[NSString stringWithFormat:@"Aktif Klon: %lu | Varsayılan: %@\nPhotonNetwork.Instantiate ile tüm odada görünür:", (unsigned long)activeCnt, defName]
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    [ac addAction:[UIAlertAction actionWithTitle:@"🚗 Kendi Arabamı Yanıma Klonla (1x)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        void* go = few1n_photonSpawnClone(nil, 2.0f, 4.5f);
+        [self simpleAlert:(ptrOk(go) ? @"✅ Klon Spawn Oldu" : @"⚠️ Olmadı")
+            msg:(ptrOk(go) ? [NSString stringWithFormat:@"%@ yanına klonlandı (herkeste görünür)!", defName]
+                           : @"Odada ve aracının içinde olmalısın (veya havuzda prefab bulunamadı).")];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"🚓 3'lü Klon Konvoyu Diz (Ön + Sağ + Sol)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        int ok = 0;
+        if (ptrOk(few1n_photonSpawnClone(nil, 7.5f,  0.0f))) ok++;
+        if (ptrOk(few1n_photonSpawnClone(nil, 2.0f, -4.5f))) ok++;
+        if (ptrOk(few1n_photonSpawnClone(nil, 2.0f,  4.5f))) ok++;
+        [self simpleAlert:(ok > 0 ? @"✅ Klon Konvoyu Hazır" : @"⚠️ Olmadı")
+            msg:(ok > 0 ? [NSString stringWithFormat:@"%d adet klon araç herkesin ekranında spawn oldu!", ok]
+                        : @"Odada ve aracının içinde olmalısın.")];
+    }]];
+    if (prefabs.count > 0) {
+        [ac addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"📦 Havuzdan Prefab Seç (%lu adet)", (unsigned long)prefabs.count]
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+            UIAlertController *pc = [UIAlertController alertControllerWithTitle:@"📦 Photon DefaultPool Prefabları"
+                message:@"Spawn etmek istediğin prefabı seç:"
+                preferredStyle:UIAlertControllerStyleActionSheet];
+            NSUInteger limit = (prefabs.count > 16) ? 16 : prefabs.count;
+            for (NSUInteger i = 0; i < limit; i++) {
+                NSString *pf = prefabs[i];
+                [pc addAction:[UIAlertAction actionWithTitle:pf style:UIAlertActionStyleDefault handler:^(UIAlertAction *b){
+                    void* go = few1n_photonSpawnClone(pf, 6.0f, 0.0f);
+                    [self simpleAlert:(ptrOk(go) ? @"✅ Spawn Oldu" : @"⚠️ Olmadı")
+                        msg:(ptrOk(go) ? [NSString stringWithFormat:@"%@ önüne spawn oldu!", pf]
+                                       : [NSString stringWithFormat:@"%@ spawn edilemedi.", pf])];
+                }]];
+            }
+            [pc addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+            [self present:pc];
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"🗑️ Klon Araçları Temizle (%lu)", (unsigned long)activeCnt]
+        style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+        int n = few1n_photonDestroyClones();
+        [self simpleAlert:@"🗑️ Temizlendi" msg:[NSString stringWithFormat:@"%d adet klon araç herkeste silindi.", n]];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:ac];
 }
 
 // v126.0 #5: Secili Oyuncuya Boya & Plaka Yayini (LoadTuners RPC)
