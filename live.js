@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.10 — OTO BAN KİŞİ SEÇ FİX + ANTİ-VOTEKICK + ODA TRAFİĞİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.11 — ÜCRETSİZ ANLIK ÇEVİRİ (API KEY'SİZ) + OTO BAN FİX
 // ============================================================================
 
-FEW1N.setMeta("6.10", "🚫 Oto Ban Kişi Seç Fix + 🛡️ Anti-VoteKick + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4");
+FEW1N.setMeta("6.11", "🌍 Ücretsiz Hızlı Çeviri (API Key'siz) + 🚫 Oto Ban Fix + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
