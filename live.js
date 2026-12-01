@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.11 — ÜCRETSİZ ANLIK ÇEVİRİ (API KEY'SİZ) + OTO BAN FİX
+// FEW1N LIVE OTA SCRIPT (live.js) v6.12 — MENÜ TEMİZLİĞİ + ÜCRETSİZ ÇEVİRİ + OTO BAN FİX
 // ============================================================================
 
-FEW1N.setMeta("6.11", "🌍 Ücretsiz Hızlı Çeviri (API Key'siz) + 🚫 Oto Ban Fix + 🚦 Canlı Oda Trafiği + 🚀 DLSS 4");
+FEW1N.setMeta("6.12", "🧹 Menü Temizliği (15 Satır Gizlendi) + 🌍 Ücretsiz Çeviri + 🚫 Oto Ban Fix + 🚀 DLSS 4");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -333,7 +333,11 @@ var kLegacyHideRows = [
     "Renkli 3D İsimlik", "Renkli Chat Modu", "Herkeste Renkli Chat",
     "Renkli Mesaj Gönder", "Chat & Spam Rengi Seç",
     "Matrix Chat Modu", "Glitch Chat Modu", "Matrix Mesajı Gönder", "Glitch Mesajı Gönder",
-    "Oylamayı Full Evet Yap", "Aktif Oylamayı Anında 99 Evet"
+    "Oylamayı Full Evet Yap", "Aktif Oylamayı Anında 99 Evet",
+    "1000+ km/h Motor", "Anında Fren", "Çekiş Sistemi (AWD", "F1 Downforce",
+    "ABS / ESP / TCS", "Crab Walk / 4WS", "Drift Modu", "Hız Sabitleyici", "Sabit Hız Ayarla",
+    "NOS Süper Güç", "Sonsuz Yakıt", "Max RPM (Turbo)", "Motor Ölmez",
+    "Godmode (Kaza Yapma)", "Hasar Yok (il2cpp V2)", "No-Clip (Araçlardan Geç)"
 ];
 for (var hIdx = 0; hIdx < kLegacyHideRows.length; hIdx++) hideRow(kLegacyHideRows[hIdx]);
 
