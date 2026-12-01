@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.14 — SOHBET/AI TEMİZLİĞİ + ÜCRETSİZ ÇEVİRİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.15 — 60Hz PHOTON SYNC + CANLI ODA/OYUNCU BULUCU
 // ============================================================================
 
-FEW1N.setMeta("6.14", "🧹 Sohbet/AI Temizliği (+24 Satır) + 🌍 Ücretsiz Çeviri + 🚫 Oto Ban Fix + 🚀 DLSS 4");
+FEW1N.setMeta("6.15", "🏎️ 60Hz Ultra-Akıcı Photon Sync + 🔍 Canlı Oda/Oyuncu & Bölge Bulucu + 🌍 Ücretsiz Çeviri");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1909,6 +1909,131 @@ if (_origAddTog || _origAddTogIn) {
     if (_akCur !== undefined) g_antiKickOtaOn = !!_akCur;
 }
 
-// v6.9: Aktif JS işleri varsa native liveTick'i açık tut
+// ============================================================================
+// v6.15 #2: 60Hz ULTRA-AKICI PHOTON SYNC & ANTI-RUBBERBAND (SendRate/CarPhotonSync/SmoothSyncRCC)
+// ============================================================================
+function applyPhotonSyncProfile(sendRate, serRate, quickResends, keepAliveSec, tuneCars) {
+    var tuned = 0;
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_SendRate", [sendRate]); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_SerializationRate", [serRate]); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_QuickResends", [quickResends]); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_KeepAliveInBackground", [keepAliveSec]); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_MaxResendsBeforeDisconnect", [10]); } catch (e) {}
+    if (tuneCars && FEW1N.findObjects && FEW1N.setField) {
+        try {
+            var cpsList = FEW1N.findObjects("", "CarPhotonSync") || [];
+            for (var i = 0; i < cpsList.length; i++) {
+                FEW1N.setField(cpsList[i], "", "CarPhotonSync", "prediction", 0.08);
+                FEW1N.setField(cpsList[i], "", "CarPhotonSync", "maxExtrapolation", 0.15);
+                FEW1N.setField(cpsList[i], "", "CarPhotonSync", "positionGain", 18.0);
+                FEW1N.setField(cpsList[i], "", "CarPhotonSync", "rotationGain", 18.0);
+                FEW1N.setField(cpsList[i], "", "CarPhotonSync", "turnSmoothing", 0.08);
+                tuned++;
+            }
+        } catch (e) {}
+        try {
+            var ssList = FEW1N.findObjects("Smooth", "SmoothSyncRCC") || [];
+            if (!ssList.length) ssList = FEW1N.findObjects("", "SmoothSyncRCC") || [];
+            for (var j = 0; j < ssList.length; j++) {
+                FEW1N.setField(ssList[j], "Smooth", "SmoothSyncRCC", "interpolationBackTime", 0.06);
+                FEW1N.setField(ssList[j], "Smooth", "SmoothSyncRCC", "positionLerpSpeed", 0.85);
+                FEW1N.setField(ssList[j], "Smooth", "SmoothSyncRCC", "rotationLerpSpeed", 0.85);
+                tuned++;
+            }
+        } catch (e) {}
+    }
+    var ping = 0, region = "?";
+    try { ping = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "GetPing", []) || 0; } catch (e) {}
+    try { region = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CloudRegion", []) || "?"; } catch (e) {}
+    FEW1N.log("🏎️ [Photon Sync] Send=" + sendRate + "Hz Ser=" + serRate + "Hz Cars=" + tuned + " Ping=" + ping + "ms Region=" + region);
+    FEW1N.alert("🏎️ 60Hz Photon Sync Aktif",
+        "SendRate: " + sendRate + " Hz | Serialization: " + serRate + " Hz\n" +
+        "QuickResends: " + quickResends + " | Arka Plan Koruma: " + keepAliveSec + "sn\n" +
+        "Anti-Rubberband Araç: " + tuned + " | Ping: " + ping + " ms (" + region + ")");
+}
+
+addBtnIn("ODA", "photon_60hz_sync", "🏎️ 60Hz Ultra-Akıcı Photon Sync (Anti-Lag + Anti-Düşme)", "cyan", function () {
+    applyPhotonSyncProfile(60, 30, 3, 300.0, true);
+});
+
+addBtnIn("ODA", "photon_sync_reset", "🔄 Photon Sync Normale Döndür (20Hz / 10Hz)", "white", function () {
+    applyPhotonSyncProfile(20, 10, 2, 60.0, false);
+});
+
+// ============================================================================
+// v6.15 #3: CANLI ODA / OYUNCU & SUNUCU BULUCU (JoinRoom + Region + Oyuncu Radar)
+// ============================================================================
+addBtnIn("ODA", "photon_find_join_room", "🔍 Oda Adıyla Direkt Katıl / Arkadaş Odasına Gir", "gold", function () {
+    FEW1N.prompt("🔍 Oda Adı Yaz (Direkt Katılım)", "Arkadaşının oda adını yaz (şifre/UI beklemeden JoinRoom dener):", "", function (roomName) {
+        var r = String(roomName || "").trim();
+        if (!r) return;
+        // Önce lobi listesinde eşleşen tam ad var mı kontrol et
+        var target = r;
+        try {
+            if (typeof getLobbyRoomEntries === "function") {
+                var rooms = getLobbyRoomEntries() || [];
+                var low = r.toLowerCase();
+                for (var i = 0; i < rooms.length; i++) {
+                    var rn = String(rooms[i].name || rooms[i].raw || "");
+                    if (rn.toLowerCase().indexOf(low) !== -1) {
+                        target = rooms[i].raw || rooms[i].name;
+                        break;
+                    }
+                }
+            }
+        } catch (e) {}
+        var ok = false;
+        try { ok = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [target, null]); } catch (e) {}
+        FEW1N.alert(ok ? "✅ Odaya Giriliyor" : "⚠️ Girilemedi",
+            ok ? ("Hedef oda: " + target + "\nPhotonNetwork.JoinRoom gönderildi!")
+               : ("'" + target + "' odasına girilemedi. Lobide olduğundan ve oda adının doğru olduğundan emin ol."));
+    });
+});
+
+addBtnIn("ODA", "photon_server_radar", "🌍 Sunucu / Ping Monitörü & Bölge Değiştir (eu/tr/ru/us)", "green", function () {
+    var region = "?", ping = 0, pAll = 0, rAll = 0, sr = 0, ser = 0;
+    try { region = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CloudRegion", []) || "?"; } catch (e) {}
+    try { ping   = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "GetPing", []) || 0; } catch (e) {}
+    try { pAll   = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CountOfPlayers", []) || 0; } catch (e) {}
+    try { rAll   = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CountOfRooms", []) || 0; } catch (e) {}
+    try { sr     = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_SendRate", []) || 0; } catch (e) {}
+    try { ser    = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_SerializationRate", []) || 0; } catch (e) {}
+
+    var pLines = [];
+    try {
+        var myP = FEW1N.getPos ? FEW1N.getPos() : null;
+        var pls = FEW1N.getPlayers ? (FEW1N.getPlayers() || []) : [];
+        for (var i = 0; i < pls.length && i < 10; i++) {
+            var pl = pls[i];
+            var distStr = "";
+            if (myP && FEW1N.playerPos && pl.actor) {
+                var pp = FEW1N.playerPos(pl.actor);
+                if (pp) {
+                    var dx = pp.x - myP.x, dz = pp.z - myP.z;
+                    distStr = " • " + Math.round(Math.sqrt(dx * dx + dz * dz)) + "m";
+                }
+            }
+            pLines.push("#" + pl.actor + " " + (pl.nick || "Oyuncu") + distStr);
+        }
+    } catch (e) {}
+
+    var info = "Bölge: " + region + " | Ping: " + ping + " ms\n" +
+               "Sync: " + sr + "Hz / " + ser + "Hz | Sunucu: " + pAll + " Oyuncu, " + rAll + " Oda\n" +
+               (pLines.length ? ("\nOdadakiler:\n" + pLines.join("\n")) : "\n(Şu an odada değil)") +
+               "\n\nBölge değiştirmek için kodu yaz (eu, tr, ru, us, asia) veya boş bırak:";
+
+    FEW1N.prompt("🌍 Photon Sunucu & Bölge", info, "", function (code) {
+        var c = String(code || "").trim().toLowerCase();
+        if (!c) return;
+        try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "Disconnect", []); } catch (e) {}
+        var ok = false;
+        try { ok = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "ConnectToRegion", [c]); } catch (e) {}
+        FEW1N.alert(ok ? "🌍 Bölge Değiştirildi" : "⚠️ Bağlantı Bekleniyor",
+            ok ? ("Yeni bölgeye bağlanılıyor: " + c.toUpperCase())
+               : ("ConnectToRegion('" + c + "') gönderildi. Önce lobide bağlantıyı yenile."));
+    });
+});
+
+// v6.15: Aktif JS işleri varsa native liveTick'i açık tut
 syncLiveTickActive();
 
