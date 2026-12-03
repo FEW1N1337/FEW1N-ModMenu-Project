@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.17 — 🔰 ÖZEL PLAKA GERİ + 35 KM KİLİT AÇICI
+// FEW1N LIVE OTA SCRIPT (live.js) v6.18 — 🔰 v116 ÖZEL PLAKA FIX (eu1 + PlateTuner)
 // ============================================================================
 
-FEW1N.setMeta("6.17", "🔰 Özel Plaka (HERKESTE) Geri + 🛣️ 35 KM Kilidi Aç + 🏎️ 60Hz Photon Sync");
+FEW1N.setMeta("6.18", "🔰 v116 Özel Plaka Fix (PlateTuner + eu1) + 🛣️ 35 KM Kilidi Aç + 🏎️ 60Hz Sync");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1198,18 +1198,53 @@ addBtnIn("🎨", "steal_plate", "🪪 Başkasının Plakasını Çal (Kişi Seç
     });
 });
 
-addBtnIn("🎨", "plain_server_plate", "🔰 Özel Plaka — HERKESTE Göster (yaz + yayınla)", "gold", function () {
-    var defP = FEW1N.getPref ? FEW1N.getPref("last_plain_plate", "34 FEW 1337") : "34 FEW 1337";
-    FEW1N.prompt("🔰 Özel Plaka (Herkeste)", "Yazdığın plaka hem sende hem odadaki HERKESTE anında görünür:", "Örn: 34 FEW 1337", defP, function (txt) {
-        var t = String(txt || "").trim();
-        if (!t) return;
-        if (FEW1N.setPref) FEW1N.setPref("last_plain_plate", t);
-        var pl = JSON.stringify({ c: "tr", t: t });
-        if (applyAndSaveToMyCar("Özel Plaka", JSON.stringify({ tuners: [{ key: "MPlate", value: pl }] }), true)) {
-            FEW1N.alert("✅ Plaka Yayınlandı", "'" + t + "' plakası sende + odadaki herkeste aktif!");
-        }
+if (!FEW1N.nativeVersion) {
+    addBtnIn("🎨", "plain_server_plate", "🔰 Özel Plaka — HERKESTE Göster (yaz + yayınla)", "gold", function () {
+        var defP = FEW1N.getPref ? FEW1N.getPref("last_plain_plate", "FEW1N 34") : "FEW1N 34";
+        FEW1N.prompt("🔰 Özel Plaka (Herkeste)", "Yazdığın plaka odadaki HERKESTE görünür (v116 PlateTuner + eu1 yolu):", "Örn: FEW1N 34", defP, function (txt) {
+            var t = String(txt || "").trim();
+            if (!t) return;
+            if (FEW1N.setPref) FEW1N.setPref("last_plain_plate", t);
+
+            // 1) Birebir v116 yolu: PlateTuner.Apply("eu1", t) + TuningManager eah/eae/eai yayini
+            var applied = 0;
+            try {
+                var pts = FEW1N.findObjects("", "PlateTuner") || [];
+                for (var i = 0; i < pts.length; i++) {
+                    if (FEW1N.isMine(pts[i])) {
+                        FEW1N.invoke(pts[i], "", "PlateTuner", "Apply", ["eu1", t]);
+                        applied++;
+                    }
+                }
+            } catch (e) {}
+
+            if (applied > 0) {
+                try {
+                    var tms = FEW1N.findObjects("", "TuningManager") || [];
+                    for (var j = 0; j < tms.length; j++) {
+                        if (FEW1N.isMine(tms[j])) {
+                            try { FEW1N.invoke(tms[j], "", "TuningManager", "eah", [true]); } catch (e) {}
+                            try { FEW1N.invoke(tms[j], "", "TuningManager", "eae", []); } catch (e) {}
+                            try { FEW1N.invoke(tms[j], "", "TuningManager", "eai", []); } catch (e) {}
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            // 2) Online odada AllBuffered LoadTuners RPC (gecerli ulke kodu: "eu1")
+            var rpcOk = false;
+            try {
+                var pl = JSON.stringify({ c: "eu1", t: t });
+                rpcOk = applyAndSaveToMyCar(null, JSON.stringify({ tuners: [{ key: "MPlate", value: pl }] }), true);
+            } catch (e) {}
+
+            FEW1N.alert((applied > 0 || rpcOk) ? "✅ Gönderildi" : "⚠️ Şimdi olmadı",
+                (applied > 0 || rpcOk)
+                    ? ("'" + t + "' plakası uygulandı ve odaya yayınlandı (PlateTuner=" + applied + ", RPC=" + (rpcOk ? "OK" : "-") + ").")
+                    : "PlateTuner bulunamadı. Garajda PLAKA ekranını aç veya online odada aracının içinde dene.");
+        });
     });
-});
+}
 
 addBtnIn("🎨", "gold_king_plate", "👑 Altın Kral 2 Satır Plaka (İsim Yaz)", "gold", function () {
     var defP = getSavedPlateRaw();
@@ -2015,7 +2050,7 @@ addBtnIn("ODA", "photon_server_radar", "🌍 Sunucu / Ping Monitörü & Bölge D
     var pLines = [];
     try {
         var myP = FEW1N.getPos ? FEW1N.getPos() : null;
-        var pls = FEW1N.getPlayers ? (FEW1N.getPlayers() || []) : [];
+        var pls = FEW1N.players ? (FEW1N.players() || []) : [];
         for (var i = 0; i < pls.length && i < 10; i++) {
             var pl = pls[i];
             var distStr = "";

@@ -8646,6 +8646,7 @@ static void few1n_liveSetupContext(void) {
     };
 
     JSValue *api = [JSValue valueWithNewObjectInContext:g_liveCtx];
+    api[@"nativeVersion"] = @"128.9";
 
     api[@"log"] = ^(NSString *msg) {
         if (msg) FLog([NSString stringWithFormat:@"⚡[LIVE] %@", msg]);
@@ -11692,6 +11693,7 @@ static UIViewController* few1n_topVC(void) {
     // ========================================================================
     y = [self header:@"🎨  MODİFİYE, PLAKA & GARAJ (HERKESTE)" atY:y];
     y = [self actionRow:@"🔥  3D Plaka Stüdyosu (Yazı / Renk / Boyut / Ülke)" color:C_GOLD atY:y action:@selector(v15Giant3DPlateMenu)];
+    y = [self actionRow:@"🔰  Özel Plaka — HERKESTE Göster (yaz + yayınla)" color:C_GOLD atY:y action:@selector(setServerPlate)];
     y = [self actionRow:@"✨  HDR Boya & Parlaklık Stüdyosu (Renk / Parlaklık)" color:C_GOLD atY:y action:@selector(v15HdrPaintMenu)];
     y = [self actionRow:@"🦖  Dev / Mini / Yassı Araba (Herkeste)" color:C_GOLD atY:y action:@selector(v16SyncedCarScaleMenu)];
     y = [self actionRow:@"🛞  Jant Modeli Değiştir (Herkeste)" color:C_ON atY:y action:@selector(cycleWheels)];
