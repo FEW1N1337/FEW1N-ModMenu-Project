@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.16 — 35 KM KİLİT AÇICI + 60Hz PHOTON SYNC
+// FEW1N LIVE OTA SCRIPT (live.js) v6.17 — 🔰 ÖZEL PLAKA GERİ + 35 KM KİLİT AÇICI
 // ============================================================================
 
-FEW1N.setMeta("6.16", "🛣️ 35 KM Kilidi Aç (Anında 50 KM) + 🏎️ 60Hz Photon Sync + 🔍 Oda/Bölge Bulucu");
+FEW1N.setMeta("6.17", "🔰 Özel Plaka (HERKESTE) Geri + 🛣️ 35 KM Kilidi Aç + 🏎️ 60Hz Photon Sync");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -324,7 +324,7 @@ var kLegacyHideRows = [
     "300 ODA AC", "Fake Oda Spam", "Surekli Mod", "Oda Ismini Ayarla",
     "Oda Sayisi (0=sinirsiz)", "Oda Acik Kalma Suresi", "Spam Araligi",
     "Canlı Odalara Gir", "Ban Listesi (geri geleni", "Aracı Çal/Klonla",
-    "Başkasının Plakası (SADECE SENDE)", "Özel Plaka — HERKESTE",
+    "Başkasının Plakası (SADECE SENDE)",
     "Rastgele Plaka Al", "(#15 — Herkeste)", "(IsOpen Toggle)",
     "(IsVisible Toggle)", "Oda Sifresi Koy / Kaldir", "Bu Odayı Büyüt",
     "Oyun Hızı (TimeScale)", "Balata Testi:", "VoteKick Durumu",
@@ -1198,6 +1198,19 @@ addBtnIn("🎨", "steal_plate", "🪪 Başkasının Plakasını Çal (Kişi Seç
     });
 });
 
+addBtnIn("🎨", "plain_server_plate", "🔰 Özel Plaka — HERKESTE Göster (yaz + yayınla)", "gold", function () {
+    var defP = FEW1N.getPref ? FEW1N.getPref("last_plain_plate", "34 FEW 1337") : "34 FEW 1337";
+    FEW1N.prompt("🔰 Özel Plaka (Herkeste)", "Yazdığın plaka hem sende hem odadaki HERKESTE anında görünür:", "Örn: 34 FEW 1337", defP, function (txt) {
+        var t = String(txt || "").trim();
+        if (!t) return;
+        if (FEW1N.setPref) FEW1N.setPref("last_plain_plate", t);
+        var pl = JSON.stringify({ c: "tr", t: t });
+        if (applyAndSaveToMyCar("Özel Plaka", JSON.stringify({ tuners: [{ key: "MPlate", value: pl }] }), true)) {
+            FEW1N.alert("✅ Plaka Yayınlandı", "'" + t + "' plakası sende + odadaki herkeste aktif!");
+        }
+    });
+});
+
 addBtnIn("🎨", "gold_king_plate", "👑 Altın Kral 2 Satır Plaka (İsim Yaz)", "gold", function () {
     var defP = getSavedPlateRaw();
     FEW1N.prompt("👑 Altın Kral 2 Satır Plaka", "Alt satır için | veya boşluk koy (örn: FEW1N|KING):", "FEW1N|KING", defP, function (txt) {
@@ -1964,7 +1977,7 @@ addBtnIn("ODA", "photon_sync_reset", "🔄 Photon Sync Normale Döndür (20Hz / 
 // v6.15 #3: CANLI ODA / OYUNCU & SUNUCU BULUCU (JoinRoom + Region + Oyuncu Radar)
 // ============================================================================
 addBtnIn("ODA", "photon_find_join_room", "🔍 Oda Adıyla Direkt Katıl / Arkadaş Odasına Gir", "gold", function () {
-    FEW1N.prompt("🔍 Oda Adı Yaz (Direkt Katılım)", "Arkadaşının oda adını yaz (şifre/UI beklemeden JoinRoom dener):", "", function (roomName) {
+    FEW1N.prompt("🔍 Oda Adı Yaz (Direkt Katılım)", "Arkadaşının oda adını yaz (şifre/UI beklemeden JoinRoom dener):", "Oda adı...", "", function (roomName) {
         var r = String(roomName || "").trim();
         if (!r) return;
         // Önce lobi listesinde eşleşen tam ad var mı kontrol et
@@ -2022,7 +2035,7 @@ addBtnIn("ODA", "photon_server_radar", "🌍 Sunucu / Ping Monitörü & Bölge D
                (pLines.length ? ("\nOdadakiler:\n" + pLines.join("\n")) : "\n(Şu an odada değil)") +
                "\n\nBölge değiştirmek için kodu yaz (eu, tr, ru, us, asia) veya boş bırak:";
 
-    FEW1N.prompt("🌍 Photon Sunucu & Bölge", info, "", function (code) {
+    FEW1N.prompt("🌍 Photon Sunucu & Bölge", info, "eu / tr / ru / us", "", function (code) {
         var c = String(code || "").trim().toLowerCase();
         if (!c) return;
         try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "Disconnect", []); } catch (e) {}
