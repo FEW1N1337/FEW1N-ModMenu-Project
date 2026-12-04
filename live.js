@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.19 — 🔬 "ODAYA KATILDI" & CHAT RENK TESTİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.20 — 📡 SUNUCUYA DİREKT CHAT & KATILDI TESTİ
 // ============================================================================
 
-FEW1N.setMeta("6.19", "🔬 'Odaya Katıldı' & Chat Renk Testi + 🔰 v116 Plaka + 🛣️ 35 KM Aç");
+FEW1N.setMeta("6.20", "📡 Sunucuya Direkt SendRPC Chat + 🚪 Gerçek Çık-Gir 'Katıldı' Testi (Diğer Telde)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -2136,7 +2136,7 @@ addBtnIn("ODA", "unlock_35km_instant", "🛣️ 35 KM Kilidini Aç (Anında 50 K
 });
 
 // ============================================================================
-// v6.19: 🔬 "ODAYA KATILDI" & CHAT RENK RÖNTGENİ / CANLI TEST (ChatManager + ozg + oza)
+// v6.20: 📡 SUNUCUYA DİREKT CHAT (SendRPC) + GERÇEK ÇIK-GİR "KATILDI" + RÖNTGEN
 // ============================================================================
 function getLiveChatMgr() {
     var cm = "";
@@ -2160,7 +2160,85 @@ function readChatOzaTail(cm, maxChars) {
     return "";
 }
 
-addBtnIn("💬", "chat_join_color_xray", "🔬 'Odaya Katıldı' & Chat Renk Röntgeni (Canlı Test)", "gold", function () {
+addBtnIn("💬", "chat_direct_sendrpc", "📡 Sunucuya Direkt Chat Gönder (SendRPC — Diğer Telde Görünür)", "gold", function () {
+    var cm = getLiveChatMgr();
+    if (!cm) {
+        FEW1N.alert("⚠️ Odada Değilsin", "Sunucuya chat göndermek için önce online odaya gir (ChatManager yok).");
+        return;
+    }
+    var defMsg = FEW1N.getPref ? FEW1N.getPref("last_direct_rpc_chat", "<#F00>SELAM FEW1N") : "<#F00>SELAM FEW1N";
+    FEW1N.prompt(
+        "📡 Sunucuya Direkt SendRPC Chat",
+        "Cooldown / mute kontrolünü atlayıp doğrudan Photon SendRPC(All) ile diğer telefona gönderir:",
+        "<#F00>SELAM FEW1N",
+        defMsg,
+        function (txt) {
+            var msg = String(txt || "").trim();
+            if (!msg) return;
+            if (FEW1N.setPref) FEW1N.setPref("last_direct_rpc_chat", msg);
+
+            // Lokal ceza & cooldown sıfırla
+            try { FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "DeleteKey", ["ReportsReceived"]); } catch (e) {}
+            try { FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "Save", []); } catch (e) {}
+            try { if (FEW1N.writeFloat) FEW1N.writeFloat(cm, 0x78, -999.0); } catch (e) {}
+
+            var okRpc = false;
+            try {
+                if (FEW1N.sendRPC) {
+                    okRpc = !!FEW1N.sendRPC(cm, "SendRPC", 0, [{ t: "s", v: msg }]);
+                }
+            } catch (e) {}
+
+            // Yedek olarak ChatManager.Send dene (yalnızca SendRPC başarısız olursa)
+            var okSend = false;
+            if (!okRpc) {
+                try { okSend = !!FEW1N.invoke(cm, "", "ChatManager", "Send", [msg]); } catch (e) {}
+            }
+
+            FEW1N.log("📡 [DIRECT CHAT] okRpc=" + okRpc + " okSend=" + okSend + " msg=" + msg);
+            FEW1N.alert((okRpc || okSend) ? "✅ Sunucuya Gönderildi" : "⚠️ Gönderilemedi",
+                (okRpc ? "Photon SendRPC(All) ile sunucuya + diğer telefona yollandı!" : (okSend ? "ChatManager.Send ile yollandı!" : "ChatManager PhotonView veya SendRPC bulunamadı.")) +
+                "\n\nGönderilen:\n" + msg);
+        }
+    );
+});
+
+addBtnIn("💬", "chat_join_server_rejoin", "🚪 Sunucuya 'Odaya Katıldı' Gönder (Gerçek Çık-Gir — Diğer Telde)", "cyan", function () {
+    var rmName = "";
+    try {
+        var rm = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CurrentRoom", []);
+        if (rm && String(rm).indexOf("@0x") === 0) {
+            rmName = String(FEW1N.invoke(rm, "Photon.Realtime", "Room", "get_Name", []) || "");
+        }
+    } catch (e) {}
+    if (!rmName) {
+        FEW1N.alert("⚠️ Odada Değilsin", "Diğer telefona 'odaya katıldı' düşürmek için önce aynı odaya gir.");
+        return;
+    }
+
+    var defNick = "<#0F0>FEW1N";
+    FEW1N.prompt(
+        "🚪 Gerçek Çık-Gir 'Odaya Katıldı' Testi",
+        "Yazdığın ismi PhotonNickName yapar, odadan çıkıp ~1.5sn içinde geri girer -> diğer telde 'katıldı.' düşer:",
+        "<#0F0>FEW1N",
+        defNick,
+        function (val) {
+            var raw = String(val || "").trim();
+            if (!raw) return;
+
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_NickName", [raw]); } catch (e) {}
+
+            g_joinTestRoom = rmName;
+            g_joinTestTries = 0;
+            syncLiveTickActive();
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LeaveRoom", [false]); } catch (e) {}
+            FEW1N.alert("🔄 Çık-Gir Başladı",
+                "İsim: " + raw + "\nOda: " + rmName + "\n\nOdadan çıkıldı, bağlanınca otomatik geri girip diğer telefona 'katıldı' düşürecek.");
+        }
+    );
+});
+
+addBtnIn("💬", "chat_join_color_xray", "🔬 'Odaya Katıldı' Renk Röntgeni (Sadece Sende Analiz)", "white", function () {
     var cm = getLiveChatMgr();
     if (!cm) {
         FEW1N.alert("⚠️ Odada Değilsin", "Test için önce bir online odaya gir (ChatManager bulunamadı).");
@@ -2184,7 +2262,6 @@ addBtnIn("💬", "chat_join_color_xray", "🔬 'Odaya Katıldı' & Chat Renk Rö
     try { rOpp = String(FEW1N.invoke("", "Censorship", "ra", "opp", [sample]) || ""); } catch (e) {}
     try { rKlw = String(FEW1N.invoke("", "", "ChatManager", "klw", [sample, 14]) || ""); } catch (e) {}
 
-    // Canlı OnPlayerEnteredRoom simülasyonu (<#F00>FEW1N ile tetikle, sonra eski ismi geri yükle)
     var origNick = "";
     try { origNick = String(FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_NickName", []) || ""); } catch (e) {}
     var lp = "";
@@ -2210,76 +2287,26 @@ addBtnIn("💬", "chat_join_color_xray", "🔬 'Odaya Katıldı' & Chat Renk Rö
     FEW1N.alert("🔬 'Odaya Katıldı' Renk Röntgeni", report);
 });
 
-addBtnIn("💬", "chat_join_custom_test", "🧪 Özel İsimle 'Odaya Katıldı' Testi (Lokal / GIR:Herkeste)", "cyan", function () {
-    FEW1N.prompt(
-        "🧪 'Odaya Katıldı' İsim Testi",
-        "• Sadece kendi ekranında test için: <#0F0>FEW1N\n• Odadaki HERKESTE gerçek çık-gir testi için başına GIR: yaz:\n  Örn: GIR:<#0F0>FEW1N",
-        "<#0F0>FEW1N veya GIR:<#0F0>FEW1N",
-        "<#0F0>FEW1N",
-        function (val) {
-            var raw = String(val || "").trim();
-            if (!raw) return;
-            var doRejoin = false;
-            if (raw.toUpperCase().indexOf("GIR:") === 0) {
-                doRejoin = true;
-                raw = raw.substring(4).trim();
-            }
-            if (!raw) return;
-
-            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_NickName", [raw]); } catch (e) {}
-
-            if (!doRejoin) {
-                var cm = getLiveChatMgr();
-                var lp = "";
-                try { lp = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_LocalPlayer", []) || ""; } catch (e) {}
-                if (cm && lp && String(lp).indexOf("@0x") === 0) {
-                    try { FEW1N.invoke(cm, "", "ChatManager", "OnPlayerEnteredRoom", [lp]); } catch (e) {}
-                    var tail = readChatOzaTail(cm, 180);
-                    FEW1N.alert("🧪 Lokal 'Odaya Katıldı' Tetiklendi",
-                        "Test İsmi: " + raw + "\n\nChat'teki Ham Satır:\n" + tail);
-                } else {
-                    FEW1N.alert("⚠️ Odada Değilsin", "İsim '" + raw + "' yapıldı ama OnPlayerEnteredRoom için odada olmalısın.");
-                }
-                return;
-            }
-
-            // Gerçek Çık-Gir: Mevcut oda adını al -> LeaveRoom(false) -> Master'a bağlanınca JoinRoom
-            var rName = "";
-            try {
-                var rm = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CurrentRoom", []);
-                if (rm && String(rm).indexOf("@0x") === 0) {
-                    rName = String(FEW1N.invoke(rm, "Photon.Realtime", "Room", "get_Name", []) || "");
-                }
-            } catch (e) {}
-
-            if (!rName) {
-                FEW1N.alert("⚠️ Oda Bulunamadı", "GIR: ile gerçek çık-gir testi yapmak için bir odanın içinde olmalısın.");
-                return;
-            }
-
-            g_joinTestRoom = rName;
-            g_joinTestTries = 0;
-            syncLiveTickActive();
-            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LeaveRoom", [false]); } catch (e) {}
-            FEW1N.alert("🔄 Çık-Gir Başladı", "İsim '" + raw + "' yapıldı.\n'" + rName + "' odasına ~1.5 sn içinde geri giriliyor (herkeste 'odaya katıldı' düşecek)...");
-        }
-    );
-});
-
 if (FEW1N.onTick) {
     FEW1N.onTick(function () {
         if (!g_joinTestRoom) return;
         g_joinTestTries++;
-        if (g_joinTestTries < 20) return; // ~0.7sn bekle
-        if (g_joinTestTries > 240) {       // ~8sn zaman aşımı
+        if (g_joinTestTries < 12) return;
+        if (g_joinTestTries > 300) {
             g_joinTestRoom = "";
             syncLiveTickActive();
             return;
         }
-        if ((g_joinTestTries % 15) !== 0) return;
+        if ((g_joinTestTries % 8) !== 0) return;
+
+        var inRoom = false;
+        try { inRoom = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", []); } catch (e) {}
+        if (inRoom) return;
+
         var ready = false;
         try { ready = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsConnectedAndReady", []); } catch (e) {}
         if (!ready) return;
+
         var target = g_joinTestRoom;
         var ok = false;
         try { ok = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [target, null]); } catch (e) {}
@@ -2291,6 +2318,6 @@ if (FEW1N.onTick) {
     });
 }
 
-// v6.19: Aktif JS işleri varsa native liveTick'i açık tut
+// v6.20: Aktif JS işleri varsa native liveTick'i açık tut
 syncLiveTickActive();
 
