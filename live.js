@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.20 — 📡 SUNUCUYA DİREKT CHAT & KATILDI TESTİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.21 — 🎨 RENKLİ SEMBOL CHAT & HOOKSUZ RGB ÇÖZÜCÜ
 // ============================================================================
 
-FEW1N.setMeta("6.20", "📡 Sunucuya Direkt SendRPC Chat + 🚪 Gerçek Çık-Gir 'Katıldı' Testi (Diğer Telde)");
+FEW1N.setMeta("6.21", "🎨 Renkli Sembol + Kalın Font Chat (Modsuz Telde) + 🔓 Hooksuz <#Renk> RGB Çözücü + 🚪 Sarı/Kırmızı Duyuru");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -47,6 +47,11 @@ var g_sniperMenuOpen  = false;
 var g_sniperRooms     = [];
 var g_joinTestRoom    = "";
 var g_joinTestTries   = 0;
+var g_joinOrigNick    = "";
+var g_joinRestoreTick = 0;
+var g_chatRichUnlockOn = true;
+var g_chatColorTick    = 0;
+var g_lastChatOzaLen   = -1;
 
 var g_regItems    = [];
 var g_regTicks    = [];
@@ -64,7 +69,8 @@ var _masterTickReg = false;
 
 function hasAnyActiveLiveJob() {
     if (g_antiKickOtaOn || g_rainbowPaintOn || g_rainbowPlateOn || g_policePaintOn || g_animPlateOn ||
-        g_keepRoomTopOn || g_turboRoomOn || g_sniperOn || g_joinTestRoom !== "") return true;
+        g_keepRoomTopOn || g_turboRoomOn || g_sniperOn || g_joinTestRoom !== "" ||
+        g_joinRestoreTick > 0 || g_chatRichUnlockOn) return true;
     if (g_autoBanVkOn) {
         var b = (typeof loadPermBans === "function") ? loadPermBans() : [];
         if (b && b.length > 0) return true;
@@ -2136,7 +2142,11 @@ addBtnIn("ODA", "unlock_35km_instant", "🛣️ 35 KM Kilidini Aç (Anında 50 K
 });
 
 // ============================================================================
-// v6.20: 📡 SUNUCUYA DİREKT CHAT (SendRPC) + GERÇEK ÇIK-GİR "KATILDI" + RÖNTGEN
+// v6.21: 🎨 RENKLİ CHAT PAKETİ
+// 1) 🎨 Renkli Emoji + Kalın Unicode Font Chat (< içermez -> Modsuz Diğer Telde Görünür)
+// 2) 🔓 Hooksuz <#Renk> Sansür Çözücü (Sideload IPA'da kırık set_text hook yerine oza tarar)
+// 3) 🌈 RGB / Gökkuşağı <#Renk> Chat Gönderici (Sende & Modlu Cihazlarda Tam RGB)
+// 4) 🚪 Sarı 'Katıldı' / Kırmızı 'Ayrıldı' Duyurusu (Kendi Hesabınla Çık-Gir + Oto Nick İade)
 // ============================================================================
 function getLiveChatMgr() {
     var cm = "";
@@ -2148,62 +2158,307 @@ function getLiveChatMgr() {
     return (cm && String(cm).indexOf("@0x") === 0) ? cm : "";
 }
 
-function readChatOzaTail(cm, maxChars) {
+function getLiveChatAllText(cm) {
     if (!cm || !FEW1N.readPtr) return "";
     try {
-        var oza = FEW1N.readPtr(cm, 0x58);
-        if (!oza || String(oza).indexOf("@0x") !== 0) return "";
-        var full = String(FEW1N.invoke(oza, "System.Text", "StringBuilder", "ToString", []) || "");
-        if (!full) return "";
-        return full.length > maxChars ? ("..." + full.substring(full.length - maxChars)) : full;
+        var cui = FEW1N.readPtr(cm, 0x40);
+        if (!cui || String(cui).indexOf("@0x") !== 0) return "";
+        var allTxt = FEW1N.readPtr(cui, 0x20);
+        return (allTxt && String(allTxt).indexOf("@0x") === 0) ? allTxt : "";
     } catch (e) {}
     return "";
 }
 
-addBtnIn("💬", "chat_direct_sendrpc", "📡 Sunucuya Direkt Chat Gönder (SendRPC — Diğer Telde Görünür)", "gold", function () {
+function sendChatDirectMsg(cm, msg) {
+    if (!cm || !msg) return { okRpc: false, okSend: false };
+    try { FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "DeleteKey", ["ReportsReceived"]); } catch (e) {}
+    try { FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "Save", []); } catch (e) {}
+    try { if (FEW1N.writeFloat) FEW1N.writeFloat(cm, 0x78, -999.0); } catch (e) {}
+
+    var okRpc = false;
+    try {
+        if (FEW1N.sendRPC) {
+            okRpc = !!FEW1N.sendRPC(cm, "SendRPC", 0, [{ t: "s", v: msg }]);
+        }
+    } catch (e) {}
+
+    var okSend = false;
+    if (!okRpc) {
+        try { okSend = !!FEW1N.invoke(cm, "", "ChatManager", "Send", [msg]); } catch (e) {}
+    }
+    return { okRpc: okRpc, okSend: okSend };
+}
+
+// Mathematical Sans-Serif Bold Italic (U+1D63C..U+1D66F) + Sans-Serif Bold Digits (U+1D7EC..U+1D7F5)
+var _TR_ASCII_MAP = {
+    "ç": "c", "Ç": "C", "ğ": "g", "Ğ": "G", "ı": "i", "İ": "I",
+    "ö": "o", "Ö": "O", "ş": "s", "Ş": "S", "ü": "u", "Ü": "U"
+};
+
+function toBoldUnicodeText(str) {
+    var s = String(str || "");
+    var out = "";
+    for (var i = 0; i < s.length; i++) {
+        var ch = s.charAt(i);
+        if (_TR_ASCII_MAP[ch]) ch = _TR_ASCII_MAP[ch];
+        var code = ch.charCodeAt(0);
+        var cp = 0;
+        if (code >= 65 && code <= 90) {
+            cp = 0x1D63C + (code - 65); // 𝘼..𝙕
+        } else if (code >= 97 && code <= 122) {
+            cp = 0x1D656 + (code - 97); // 𝙖..𝙯
+        } else if (code >= 48 && code <= 57) {
+            cp = 0x1D7EC + (code - 48); // 𝟬..𝟵
+        }
+        if (cp > 0xFFFF) {
+            var u = cp - 0x10000;
+            out += String.fromCharCode(0xD800 + (u >> 10), 0xDC00 + (u & 0x3FF));
+        } else {
+            out += ch;
+        }
+    }
+    return out;
+}
+
+var _CHAT_EMOJI_STYLES = {
+    "1": { name: "Kırmızı Ateş",   pre: "🟥🔥 ", suf: " 🔥🟥", bold: true  },
+    "2": { name: "Sarı Şimşek",    pre: "🟡⚡ ", suf: " ⚡🟡", bold: true  },
+    "3": { name: "Yeşil Elmas",    pre: "🟢💎 ", suf: " 💎🟢", bold: true  },
+    "4": { name: "Mavi Kral",      pre: "🔵👑 ", suf: " 👑🔵", bold: true  },
+    "5": { name: "Mor Yıldız",     pre: "🟣✨ ", suf: " ✨🟣", bold: true  },
+    "6": { name: "Klasik Çerçeve", pre: "★彡 [ ", suf: " ] 彡★", bold: false }
+};
+
+function buildStyledEmojiChat(rawInput, defaultStyleKey) {
+    var txt = String(rawInput || "").trim();
+    var sk = defaultStyleKey || "1";
+    var m = txt.match(/^([1-6])\s*[:\-]\s*([\s\S]+)$/);
+    if (m) {
+        sk = m[1];
+        txt = m[2].trim();
+    }
+    // Yanlışlıkla <#F00> gibi etiket yazıldıysa temizle ki modsuz telde çiğ kod görünmesin
+    txt = txt.replace(/<[^>]{1,24}>/g, "").trim();
+    if (!txt) return { msg: "", styleKey: sk, styleName: "" };
+
+    var st = _CHAT_EMOJI_STYLES[sk] || _CHAT_EMOJI_STYLES["1"];
+    // ChatManager.MaxMessageLength = 120 UTF-16 birimi -> taşmayı önle
+    var budget = 118 - st.pre.length - st.suf.length;
+    var maxSrcLen = st.bold ? Math.floor(budget / 2) : budget;
+    if (txt.length > maxSrcLen) txt = txt.substring(0, maxSrcLen);
+
+    var body = st.bold ? toBoldUnicodeText(txt) : txt;
+    return {
+        msg: st.pre + body + st.suf,
+        styleKey: sk,
+        styleName: st.name
+    };
+}
+
+// Yalnızca güvenli renk & stil etiketlerinin (<#hex>, <color=...>, </color>, <b>, <i>)
+// <noparse><</noparse> engelini kaldırır; <size=9999> vb. ekran bozucu etiketlere dokunmaz.
+function unescapeSafeChatColors(fullText) {
+    if (!fullText || fullText.indexOf("<noparse>") === -1) return fullText;
+    var lines = String(fullText).split("\n");
+    var changedAny = false;
+    for (var i = 0; i < lines.length; i++) {
+        var ln = lines[i];
+        if (ln.indexOf("<noparse>") === -1) continue;
+        var openedColor = /<noparse><<\/noparse>(?:#[0-9a-fA-F]{3,8}|color(?:=[#a-zA-Z0-9"]+)?)>/i.test(ln);
+        var cleanLn = ln.replace(
+            /<noparse><<\/noparse>(\/?(?:color(?:=[#a-zA-Z0-9"]+)?|b|i|u)|#[0-9a-fA-F]{3,8})>/gi,
+            "<$1>"
+        );
+        if (cleanLn !== ln) {
+            changedAny = true;
+            // Satır sonunda renk kapanmadıysa alt satırlara taşmasını önle
+            if (openedColor && !/<\/color>\s*$/i.test(cleanLn)) {
+                cleanLn += "</color>";
+            }
+            lines[i] = cleanLn;
+        }
+    }
+    return changedAny ? lines.join("\n") : fullText;
+}
+
+function refreshChatRichColorsNow(forceRead) {
+    var cm = getLiveChatMgr();
+    if (!cm || !FEW1N.readPtr) return false;
+    var oza = "";
+    try { oza = FEW1N.readPtr(cm, 0x58) || ""; } catch (e) {}
+    if (!oza || String(oza).indexOf("@0x") !== 0) return false;
+
+    var ozaLen = -1;
+    if (FEW1N.readInt) {
+        try { ozaLen = (FEW1N.readInt(oza, 0x20) || 0) + (FEW1N.readInt(oza, 0x24) || 0); } catch (e) {}
+    }
+    var allTxt = getLiveChatAllText(cm);
+    if (!allTxt) return false;
+
+    if (!forceRead && ozaLen >= 0 && ozaLen === g_lastChatOzaLen) {
+        return false;
+    }
+    g_lastChatOzaLen = ozaLen;
+
+    try { if (FEW1N.writeBool) FEW1N.writeBool(allTxt, 0x342, true); } catch (e) {}
+
+    var raw = "";
+    try { raw = String(FEW1N.invoke(oza, "System.Text", "StringBuilder", "ToString", []) || ""); } catch (e) {}
+    if (!raw || raw.indexOf("<noparse>") === -1) return false;
+
+    var unlocked = unescapeSafeChatColors(raw);
+    if (unlocked === raw) return false;
+
+    try {
+        FEW1N.invoke(allTxt, "TMPro", "TMP_Text", "set_text", [unlocked]);
+        return true;
+    } catch (e) {}
+    return false;
+}
+
+if (_origAddTog || _origAddTogIn) {
+    var _richCur = addTogIn(
+        "💬",
+        "chat_unlock_noparse_rgb",
+        "🔓 Sansürlü <#Renk> Kodlarını Çöz (Gerçek RGB Chat)",
+        "Sideload cihazlarda <#F00> / <color=...> sansürünü (<noparse>) hooksuz çözer; sende ve modlularda renkli görünür",
+        true,
+        function (isOn) {
+            g_chatRichUnlockOn = !!isOn;
+            g_lastChatOzaLen = -1;
+            syncLiveTickActive();
+            if (g_chatRichUnlockOn) refreshChatRichColorsNow(true);
+        }
+    );
+    if (_richCur !== undefined) g_chatRichUnlockOn = !!_richCur;
+}
+
+addBtnIn("💬", "chat_styled_emoji_send", "🎨 Renkli Sembol + Kalın Font Chat (Modsuz Diğer Telde Görünür)", "gold", function () {
     var cm = getLiveChatMgr();
     if (!cm) {
-        FEW1N.alert("⚠️ Odada Değilsin", "Sunucuya chat göndermek için önce online odaya gir (ChatManager yok).");
+        FEW1N.alert("⚠️ Odada Değilsin", "Chat göndermek için önce online odaya gir.");
         return;
     }
-    var defMsg = FEW1N.getPref ? FEW1N.getPref("last_direct_rpc_chat", "<#F00>SELAM FEW1N") : "<#F00>SELAM FEW1N";
+    var savedStyle = FEW1N.getPref ? FEW1N.getPref("chat_emoji_style", "1") : "1";
+    var savedText  = FEW1N.getPref ? FEW1N.getPref("chat_emoji_last_txt", "SELAM FEW1N") : "SELAM FEW1N";
+    var info =
+        "Modsuz telefonlarda '<' sansürüne takılmadan renkli blok + kalın fontla gönderir.\n" +
+        "Stil seçmek için başına 1: .. 6: yaz (varsayılan " + savedStyle + "):\n" +
+        "1: 🟥🔥 Kırmızı   2: 🟡⚡ Sarı   3: 🟢💎 Yeşil\n" +
+        "4: 🔵👑 Mavi      5: 🟣✨ Mor    6: ★彡 Çerçeve";
+
     FEW1N.prompt(
-        "📡 Sunucuya Direkt SendRPC Chat",
-        "Cooldown / mute kontrolünü atlayıp doğrudan Photon SendRPC(All) ile diğer telefona gönderir:",
-        "<#F00>SELAM FEW1N",
-        defMsg,
-        function (txt) {
-            var msg = String(txt || "").trim();
-            if (!msg) return;
-            if (FEW1N.setPref) FEW1N.setPref("last_direct_rpc_chat", msg);
+        "🎨 Renkli Sembol + Kalın Font Chat",
+        info,
+        "1:SELAM FEW1N",
+        savedStyle + ":" + savedText,
+        function (val) {
+            var raw = String(val || "").trim();
+            if (!raw) return;
+            var res = buildStyledEmojiChat(raw, savedStyle);
+            if (!res.msg) return;
 
-            // Lokal ceza & cooldown sıfırla
-            try { FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "DeleteKey", ["ReportsReceived"]); } catch (e) {}
-            try { FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "Save", []); } catch (e) {}
-            try { if (FEW1N.writeFloat) FEW1N.writeFloat(cm, 0x78, -999.0); } catch (e) {}
-
-            var okRpc = false;
-            try {
-                if (FEW1N.sendRPC) {
-                    okRpc = !!FEW1N.sendRPC(cm, "SendRPC", 0, [{ t: "s", v: msg }]);
-                }
-            } catch (e) {}
-
-            // Yedek olarak ChatManager.Send dene (yalnızca SendRPC başarısız olursa)
-            var okSend = false;
-            if (!okRpc) {
-                try { okSend = !!FEW1N.invoke(cm, "", "ChatManager", "Send", [msg]); } catch (e) {}
+            var cleanBody = raw.replace(/^[1-6]\s*[:\-]\s*/, "").replace(/<[^>]{1,24}>/g, "").trim();
+            if (FEW1N.setPref) {
+                FEW1N.setPref("chat_emoji_style", res.styleKey);
+                if (cleanBody) FEW1N.setPref("chat_emoji_last_txt", cleanBody);
             }
 
-            FEW1N.log("📡 [DIRECT CHAT] okRpc=" + okRpc + " okSend=" + okSend + " msg=" + msg);
-            FEW1N.alert((okRpc || okSend) ? "✅ Sunucuya Gönderildi" : "⚠️ Gönderilemedi",
-                (okRpc ? "Photon SendRPC(All) ile sunucuya + diğer telefona yollandı!" : (okSend ? "ChatManager.Send ile yollandı!" : "ChatManager PhotonView veya SendRPC bulunamadı.")) +
-                "\n\nGönderilen:\n" + msg);
+            var sent = sendChatDirectMsg(cm, res.msg);
+            FEW1N.log("🎨 [EMOJI CHAT] style=" + res.styleKey + " okRpc=" + sent.okRpc + " msg=" + res.msg);
+            FEW1N.alert(
+                (sent.okRpc || sent.okSend) ? "✅ Herkese Gönderildi" : "⚠️ Gönderilemedi",
+                "Stil: " + res.styleName + "\nGönderilen (" + res.msg.length + "/120):\n" + res.msg
+            );
         }
     );
 });
 
-addBtnIn("💬", "chat_join_server_rejoin", "🚪 Sunucuya 'Odaya Katıldı' Gönder (Gerçek Çık-Gir — Diğer Telde)", "cyan", function () {
+var _RGB_PRESETS = {
+    "K": "#FF2A2A",
+    "Y": "#00FF7F",
+    "M": "#00C8FF",
+    "S": "#FFD700",
+    "P": "#D946EF",
+    "T": "#00FFD5"
+};
+var _RAINBOW_HEX = ["#FF2A2A", "#FF8C00", "#FFD700", "#00FF7F", "#00C8FF", "#A855F7"];
+
+function buildRgbTaggedChat(rawInput) {
+    var s = String(rawInput || "").trim();
+    if (!s) return "";
+    // Zaten <#...> veya <color=...> içeriyorsa olduğu gibi bırak
+    if (/<(?:#[0-9a-fA-F]{3,8}|color\b)/i.test(s)) {
+        return s.length > 120 ? s.substring(0, 120) : s;
+    }
+    var m = s.match(/^([KYMSPTG])\s*[:\-]\s*([\s\S]+)$/i);
+    var mode = "K";
+    var body = s;
+    if (m) {
+        mode = m[1].toUpperCase();
+        body = m[2].trim();
+    }
+    if (!body) return "";
+    if (mode === "G") {
+        // Gökkuşağı: 120 karakter sınırına sığacak şekilde parça başı <#RRGGBB> ekle
+        var maxChars = Math.min(body.length, 13);
+        var trimmed = body.substring(0, maxChars);
+        var out = "";
+        var ci = 0;
+        for (var i = 0; i < trimmed.length; i++) {
+            var ch = trimmed.charAt(i);
+            if (ch === " ") {
+                out += " ";
+            } else {
+                var hx = _RAINBOW_HEX[ci % _RAINBOW_HEX.length];
+                ci++;
+                out += "<" + hx + ">" + ch;
+            }
+        }
+        return out.length > 120 ? out.substring(0, 120) : out;
+    }
+    var hex = _RGB_PRESETS[mode] || "#FF2A2A";
+    var tagged = "<" + hex + ">" + body;
+    return tagged.length > 120 ? tagged.substring(0, 120) : tagged;
+}
+
+addBtnIn("💬", "chat_direct_sendrpc", "🌈 RGB / Gökkuşağı <#Renk> Chat Gönder (Sende & Modlularda RGB)", "cyan", function () {
+    var cm = getLiveChatMgr();
+    if (!cm) {
+        FEW1N.alert("⚠️ Odada Değilsin", "Sunucuya chat göndermek için önce online odaya gir.");
+        return;
+    }
+    var defMsg = FEW1N.getPref ? FEW1N.getPref("last_direct_rpc_chat", "G:FEW1N KRAL") : "G:FEW1N KRAL";
+    var info =
+        "Başına renk kodu yaz: K:Kırmızı  Y:Yeşil  M:Mavi  S:Sarı  P:Mor  G:Gökkuşağı\n" +
+        "(Not: Modlu cihazlarda tam RGB görünür; modsuz telefonlar için üstteki 🎨 Sembol butonunu kullan.)";
+
+    FEW1N.prompt(
+        "🌈 RGB / Gökkuşağı Chat (SendRPC)",
+        info,
+        "G:FEW1N KRAL",
+        defMsg,
+        function (txt) {
+            var raw = String(txt || "").trim();
+            if (!raw) return;
+            if (FEW1N.setPref) FEW1N.setPref("last_direct_rpc_chat", raw);
+
+            var msg = buildRgbTaggedChat(raw);
+            if (!msg) return;
+
+            var sent = sendChatDirectMsg(cm, msg);
+            g_lastChatOzaLen = -1;
+            g_chatColorTick = 5;
+            FEW1N.log("🌈 [RGB CHAT] okRpc=" + sent.okRpc + " msg=" + msg);
+            FEW1N.alert(
+                (sent.okRpc || sent.okSend) ? "✅ RGB Chat Gönderildi" : "⚠️ Gönderilemedi",
+                "Gönderilen (" + msg.length + "/120):\n" + msg
+            );
+        }
+    );
+});
+
+addBtnIn("💬", "chat_join_server_rejoin", "🚪 Sarı 'Katıldı' / Kırmızı 'Ayrıldı' Duyurusu (Çık-Gir — Diğer Telde)", "green", function () {
     var rmName = "";
     try {
         var rm = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CurrentRoom", []);
@@ -2212,88 +2467,77 @@ addBtnIn("💬", "chat_join_server_rejoin", "🚪 Sunucuya 'Odaya Katıldı' Gö
         }
     } catch (e) {}
     if (!rmName) {
-        FEW1N.alert("⚠️ Odada Değilsin", "Diğer telefona 'odaya katıldı' düşürmek için önce aynı odaya gir.");
+        FEW1N.alert("⚠️ Odada Değilsin", "Diğer telefona renkli duyuru düşürmek için önce aynı odaya gir.");
         return;
     }
 
-    var defNick = "<#0F0>FEW1N";
+    var defBanner = FEW1N.getPref ? FEW1N.getPref("last_rejoin_banner", "FEW1N KRAL") : "FEW1N KRAL";
     FEW1N.prompt(
-        "🚪 Gerçek Çık-Gir 'Odaya Katıldı' Testi",
-        "Yazdığın ismi PhotonNickName yapar, odadan çıkıp ~1.5sn içinde geri girer -> diğer telde 'katıldı.' düşer:",
-        "<#0F0>FEW1N",
-        defNick,
+        "🚪 Sarı 'Katıldı' / Kırmızı 'Ayrıldı' Duyurusu",
+        "Max 14 harf düz yazı gir ('<' yazma!). Odadan çıkıp ~1.5sn'de geri girer -> diğer telde kırmızı 'ayrıldı.' + sarı 'katıldı.' düşer, sonra eski ismin geri yüklenir:",
+        "FEW1N KRAL",
+        defBanner,
         function (val) {
-            var raw = String(val || "").trim();
-            if (!raw) return;
+            var clean = String(val || "").replace(/<[^>]{1,24}>/g, "").replace(/[<>]/g, "").trim();
+            if (!clean) return;
+            if (clean.length > 14) clean = clean.substring(0, 14);
+            if (FEW1N.setPref) FEW1N.setPref("last_rejoin_banner", clean);
 
-            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_NickName", [raw]); } catch (e) {}
+            var curNick = "";
+            try { curNick = String(FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_NickName", []) || ""); } catch (e) {}
+            if (curNick && curNick !== clean) g_joinOrigNick = curNick;
+
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_NickName", [clean]); } catch (e) {}
 
             g_joinTestRoom = rmName;
             g_joinTestTries = 0;
+            g_joinRestoreTick = 0;
             syncLiveTickActive();
             try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LeaveRoom", [false]); } catch (e) {}
-            FEW1N.alert("🔄 Çık-Gir Başladı",
-                "İsim: " + raw + "\nOda: " + rmName + "\n\nOdadan çıkıldı, bağlanınca otomatik geri girip diğer telefona 'katıldı' düşürecek.");
+            FEW1N.alert(
+                "🔄 Renkli Duyuru Gönderiliyor",
+                "Duyuru (14 harf): " + clean + "\nOda: " + rmName +
+                "\n\nDiğer telefonda sarı '" + clean + " katıldı.' göründükten ~2sn sonra eski ismin otomatik geri yüklenecek."
+            );
         }
     );
 });
 
-addBtnIn("💬", "chat_join_color_xray", "🔬 'Odaya Katıldı' Renk Röntgeni (Sadece Sende Analiz)", "white", function () {
-    var cm = getLiveChatMgr();
-    if (!cm) {
-        FEW1N.alert("⚠️ Odada Değilsin", "Test için önce bir online odaya gir (ChatManager bulunamadı).");
-        return;
-    }
-    var ozg = "";
-    try { ozg = FEW1N.readStr ? (FEW1N.readStr(cm, 0x80) || "") : ""; } catch (e) {}
-
-    var richOn = false, ctrlOn = false;
-    try {
-        var cui = FEW1N.readPtr ? FEW1N.readPtr(cm, 0x40) : "";
-        var allTxt = (cui && FEW1N.readPtr) ? FEW1N.readPtr(cui, 0x20) : "";
-        if (allTxt && FEW1N.readBool) {
-            richOn = !!FEW1N.readBool(allTxt, 0x342);
-            ctrlOn = !!FEW1N.readBool(allTxt, 0x344);
-        }
-    } catch (e) {}
-
-    var sample = "<#F00>FEW1N";
-    var rOpp = "", rKlw = "";
-    try { rOpp = String(FEW1N.invoke("", "Censorship", "ra", "opp", [sample]) || ""); } catch (e) {}
-    try { rKlw = String(FEW1N.invoke("", "", "ChatManager", "klw", [sample, 14]) || ""); } catch (e) {}
-
-    var origNick = "";
-    try { origNick = String(FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_NickName", []) || ""); } catch (e) {}
-    var lp = "";
-    try { lp = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_LocalPlayer", []) || ""; } catch (e) {}
-
-    if (lp && String(lp).indexOf("@0x") === 0) {
-        try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_NickName", [sample]); } catch (e) {}
-        try { FEW1N.invoke(cm, "", "ChatManager", "OnPlayerEnteredRoom", [lp]); } catch (e) {}
-        if (origNick) {
-            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_NickName", [origNick]); } catch (e) {}
-        }
-    }
-
-    var tail = readChatOzaTail(cm, 220);
-    var report =
-        "1) allText.richText: " + (richOn ? "AÇIK (true)" : "KAPALI") + " | parseCtrl: " + ctrlOn + "\n" +
-        "2) ChatManager.ozg (Katıldı Rengi): " + (ozg || "(boş)") + "\n" +
-        "3) ra.opp('<#F00>FEW1N'):\n   " + rOpp + "\n" +
-        "4) klw('<#F00>FEW1N', 14):\n   " + rKlw + "\n" +
-        "5) OnPlayerEnteredRoom Sonrası Ham Chat (oza):\n" + (tail || "(okunamadı)");
-
-    FEW1N.log("🔬 [CHAT XRAY]\n" + report);
-    FEW1N.alert("🔬 'Odaya Katıldı' Renk Röntgeni", report);
-});
-
 if (FEW1N.onTick) {
     FEW1N.onTick(function () {
+        // 1) Hooksuz <#Renk> / <color=...> sansür çözücü (~0.3sn aralıkla hafif oza kontrolü)
+        if (g_chatRichUnlockOn) {
+            g_chatColorTick++;
+            if ((g_chatColorTick % 6) === 0) {
+                var force = ((g_chatColorTick % 36) === 0);
+                refreshChatRichColorsNow(force);
+            }
+        }
+
+        // 2) Çık-gir duyurusu sonrası eski NickName'i odaya girdikten ~2sn sonra geri yükle
+        if (g_joinRestoreTick > 0) {
+            g_joinRestoreTick++;
+            if (g_joinRestoreTick > 40) {
+                var inRmNow = false;
+                try { inRmNow = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", []); } catch (e) {}
+                if (inRmNow || g_joinRestoreTick > 160) {
+                    if (g_joinOrigNick) {
+                        try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_NickName", [g_joinOrigNick]); } catch (e) {}
+                        g_joinOrigNick = "";
+                    }
+                    g_joinRestoreTick = 0;
+                    syncLiveTickActive();
+                }
+            }
+        }
+
+        // 3) Çık-gir otomatik odaya dönüş
         if (!g_joinTestRoom) return;
         g_joinTestTries++;
         if (g_joinTestTries < 12) return;
         if (g_joinTestTries > 300) {
             g_joinTestRoom = "";
+            if (g_joinOrigNick) g_joinRestoreTick = 1;
             syncLiveTickActive();
             return;
         }
@@ -2311,13 +2555,14 @@ if (FEW1N.onTick) {
         var ok = false;
         try { ok = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [target, null]); } catch (e) {}
         if (ok) {
-            FEW1N.log("✅ [JOIN TEST] Odaya geri giriliyor: " + target);
+            FEW1N.log("✅ [JOIN BANNER] Odaya geri giriliyor: " + target);
             g_joinTestRoom = "";
+            if (g_joinOrigNick) g_joinRestoreTick = 1;
             syncLiveTickActive();
         }
     });
 }
 
-// v6.20: Aktif JS işleri varsa native liveTick'i açık tut
+// v6.21: Aktif JS işleri varsa native liveTick'i açık tut
 syncLiveTickActive();
 
