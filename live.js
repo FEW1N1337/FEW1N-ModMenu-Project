@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.22 — 🎯 %100 HERKESTE GÖRÜNÜR CHAT & ÇİFT RENK DUYURU
+// FEW1N LIVE OTA SCRIPT (live.js) v6.23 — 🎯 RENKLİ EMOJİ HARF CHAT & ÇİFT RENK DUYURU
 // ============================================================================
 
-FEW1N.setMeta("6.22", "🚪 🔴 Kırmızı + 🟡 Sarı Çift Satır Duyuru (Herkeste Gerçek Renkli) + 🎨 Renkli Sembol Chat (Lokal Hile Yok)");
+FEW1N.setMeta("6.23", "🔤 🇫🇪🇼1️⃣🇳 Renkli Emoji Harf Chat (7: / 8:) + 🚪 🔴 Kırmızı + 🟡 Sarı Gerçek Duyuru");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -2206,19 +2206,53 @@ function toBoldUnicodeText(str) {
     return out;
 }
 
+function toEmojiTileLetters(str, useRedAccents, maxUtf16Len) {
+    var s = String(str || "");
+    var out = "";
+    for (var i = 0; i < s.length; i++) {
+        var ch = s.charAt(i);
+        if (_TR_ASCII_MAP[ch]) ch = _TR_ASCII_MAP[ch];
+        ch = ch.toUpperCase();
+        var code = ch.charCodeAt(0);
+        var tok = "";
+        if (ch === " ") {
+            tok = "  ";
+        } else if (useRedAccents && ch === "A") {
+            tok = "\uD83C\uDD70\uFE0F "; // 🅰️
+        } else if (useRedAccents && ch === "B") {
+            tok = "\uD83C\uDD71\uFE0F "; // 🅱️
+        } else if (useRedAccents && ch === "O") {
+            tok = "\uD83C\uDD7E\uFE0F "; // 🅾️
+        } else if (code >= 65 && code <= 90) {
+            var cp = 0x1F1E6 + (code - 65); // 🇦..🇿 (aradaki boşluk bayrak birleşmesini önler)
+            var u = cp - 0x10000;
+            tok = String.fromCharCode(0xD800 + (u >> 10), 0xDC00 + (u & 0x3FF)) + " ";
+        } else if (code >= 48 && code <= 57) {
+            tok = ch + "\uFE0F\u20E3 "; // 0️⃣..9️⃣
+        } else {
+            tok = ch + " ";
+        }
+        if ((out.length + tok.length) > maxUtf16Len) break;
+        out += tok;
+    }
+    return out.trim();
+}
+
 var _CHAT_EMOJI_STYLES = {
-    "1": { name: "Kırmızı Ateş",   pre: "🟥🔥 ", suf: " 🔥🟥", bold: true  },
-    "2": { name: "Sarı Şimşek",    pre: "🟡⚡ ", suf: " ⚡🟡", bold: true  },
-    "3": { name: "Yeşil Elmas",    pre: "🟢💎 ", suf: " 💎🟢", bold: true  },
-    "4": { name: "Mavi Kral",      pre: "🔵👑 ", suf: " 👑🔵", bold: true  },
-    "5": { name: "Mor Yıldız",     pre: "🟣✨ ", suf: " ✨🟣", bold: true  },
-    "6": { name: "Klasik Çerçeve", pre: "★彡 [ ", suf: " ] 彡★", bold: false }
+    "1": { name: "Kırmızı Ateş",           pre: "🟥🔥 ", suf: " 🔥🟥", mode: "bold" },
+    "2": { name: "Sarı Şimşek",            pre: "🟡⚡ ", suf: " ⚡🟡", mode: "bold" },
+    "3": { name: "Yeşil Elmas",            pre: "🟢💎 ", suf: " 💎🟢", mode: "bold" },
+    "4": { name: "Mavi Kral",              pre: "🔵👑 ", suf: " 👑🔵", mode: "bold" },
+    "5": { name: "Mor Yıldız",             pre: "🟣✨ ", suf: " ✨🟣", mode: "bold" },
+    "6": { name: "Klasik Çerçeve",         pre: "★彡 [ ", suf: " ] 彡★", mode: "plain" },
+    "7": { name: "Mavi Emoji Harfler",     pre: "",      suf: "",      mode: "tile_blue" },
+    "8": { name: "Kırmızı-Mavi Emoji Harf", pre: "",      suf: "",      mode: "tile_mix"  }
 };
 
 function buildStyledEmojiChat(rawInput, defaultStyleKey) {
     var txt = String(rawInput || "").trim();
-    var sk = defaultStyleKey || "1";
-    var m = txt.match(/^([1-6])\s*[:\-]\s*([\s\S]+)$/);
+    var sk = defaultStyleKey || "7";
+    var m = txt.match(/^([1-8])\s*[:\-]\s*([\s\S]+)$/);
     if (m) {
         sk = m[1];
         txt = m[2].trim();
@@ -2226,12 +2260,16 @@ function buildStyledEmojiChat(rawInput, defaultStyleKey) {
     txt = txt.replace(/<[^>]{1,24}>/g, "").replace(/[<>]/g, "").trim();
     if (!txt) return { msg: "", styleKey: sk, styleName: "" };
 
-    var st = _CHAT_EMOJI_STYLES[sk] || _CHAT_EMOJI_STYLES["1"];
+    var st = _CHAT_EMOJI_STYLES[sk] || _CHAT_EMOJI_STYLES["7"];
+    if (st.mode === "tile_blue" || st.mode === "tile_mix") {
+        var tiled = toEmojiTileLetters(txt, st.mode === "tile_mix", 118);
+        return { msg: tiled, styleKey: sk, styleName: st.name };
+    }
     var budget = 118 - st.pre.length - st.suf.length;
-    var maxSrcLen = st.bold ? Math.floor(budget / 2) : budget;
+    var maxSrcLen = (st.mode === "bold") ? Math.floor(budget / 2) : budget;
     if (txt.length > maxSrcLen) txt = txt.substring(0, maxSrcLen);
 
-    var body = st.bold ? toBoldUnicodeText(txt) : txt;
+    var body = (st.mode === "bold") ? toBoldUnicodeText(txt) : txt;
     return {
         msg: st.pre + body + st.suf,
         styleKey: sk,
@@ -2315,24 +2353,24 @@ addBtnIn("💬", "chat_join_server_rejoin", "🚪 🔴 Kırmızı + 🟡 Sarı D
     );
 });
 
-addBtnIn("💬", "chat_styled_emoji_send", "🎨 Renkli Emoji + Kalın Font Chat (Herkeste Aynı Görünür)", "cyan", function () {
+addBtnIn("💬", "chat_styled_emoji_send", "🔤 Renkli Emoji Harf & Kalın Font Chat (Herkeste Aynı)", "cyan", function () {
     var cm = getLiveChatMgr();
     if (!cm) {
         FEW1N.alert("⚠️ Odada Değilsin", "Chat göndermek için önce online odaya gir.");
         return;
     }
-    var savedStyle = FEW1N.getPref ? FEW1N.getPref("chat_emoji_style", "1") : "1";
+    var savedStyle = FEW1N.getPref ? FEW1N.getPref("chat_emoji_style", "8") : "8";
     var savedText  = FEW1N.getPref ? FEW1N.getPref("chat_emoji_last_txt", "SELAM FEW1N") : "SELAM FEW1N";
     var info =
-        "Sende nasıl görünüyorsa modsuz karşı telefonda da BİREBİR AYNI görünür ('<' kodu yazmaz).\n" +
-        "Stil seçmek için başına 1: .. 6: yaz:\n" +
+        "Modsuz karşı telefonda harfleri doğrudan renkli emoji harf kutusuyla gönderir (1..8):\n" +
+        "7: 🇫 🇪 🇼 1️⃣ 🇳 (Mavi Harf)   8: 🅰️/🅱️/🅾️ + Mavi Harf\n" +
         "1: 🟥🔥 Kırmızı   2: 🟡⚡ Sarı   3: 🟢💎 Yeşil\n" +
         "4: 🔵👑 Mavi      5: 🟣✨ Mor    6: ★彡 Çerçeve";
 
     FEW1N.prompt(
-        "🎨 Renkli Emoji + Kalın Font Chat",
+        "🔤 Renkli Emoji Harf & Kalın Font Chat",
         info,
-        "1:SELAM FEW1N",
+        "8:SELAM FEW1N",
         savedStyle + ":" + savedText,
         function (val) {
             var raw = String(val || "").trim();
@@ -2340,7 +2378,7 @@ addBtnIn("💬", "chat_styled_emoji_send", "🎨 Renkli Emoji + Kalın Font Chat
             var res = buildStyledEmojiChat(raw, savedStyle);
             if (!res.msg) return;
 
-            var cleanBody = raw.replace(/^[1-6]\s*[:\-]\s*/, "").replace(/<[^>]{1,24}>/g, "").replace(/[<>]/g, "").trim();
+            var cleanBody = raw.replace(/^[1-8]\s*[:\-]\s*/, "").replace(/<[^>]{1,24}>/g, "").replace(/[<>]/g, "").trim();
             if (FEW1N.setPref) {
                 FEW1N.setPref("chat_emoji_style", res.styleKey);
                 if (cleanBody) FEW1N.setPref("chat_emoji_last_txt", cleanBody);
