@@ -4488,54 +4488,10 @@ static void few1n_applyCar(void) {
     } @catch (...) {}
 }
 
-// ===== PLAKA ZORLA (il2cpp, hook olu) =====
-// PlateVariant.parts ve disableSplit alanlari IL2CPP field API ile bulunur; her karede zorla yaz.
-// NOT: sadece SENIN ekranindaki plaka - server/digerleri baska gorebilir.
-static void* g_plateEmptyStr = NULL;
+// ===== v129.0: YEREL PLAKA ARKA PLAN ZORLAMASI İPTAL EDİLDİ =====
+// Diğer oyuncuların da plakasını lokal olarak ezdiği için tamamen kaldırıldı.
 static void few1n_forcePlate(void) {
-    if (!isCustomPlateEnabled || !g_mTmpSetText || !g_mFindObjectsPlural || !i_runtime_invoke) return;
-    // PlateVariant daha sonra yuklenirse alanlari IL2CPP metadata'dan yeniden cozumle.
-    if (!g_plateTypeObj || g_offPlateParts <= 0 || g_offPlateDisableSplit <= 0) {
-        void* pc = few1n_classAnyImage("", "PlateVariant");
-        if (!pc || !i_class_get_field_from_name || !i_field_get_offset) return;
-        g_plateClass = pc;
-        g_plateTypeObj = few1n_typeObjOf(pc);
-        void* f = i_class_get_field_from_name(pc, "parts");
-        if (f) g_offPlateParts = (int)i_field_get_offset(f);
-        f = i_class_get_field_from_name(pc, "disableSplit");
-        if (f) g_offPlateDisableSplit = (int)i_field_get_offset(f);
-    }
-    if (!g_plateTypeObj || g_offPlateParts <= 0 || g_offPlateDisableSplit <= 0) return;
-    @try {
-        void* a[1]; a[0] = g_plateTypeObj;
-        void* arr = few1n_safeInvoke(g_mFindObjectsPlural, NULL, a);
-        if (!ptrOk(arr)) return;
-        int cnt = (int)(*(uintptr_t*)((uintptr_t)arr + 0x18));
-        if (cnt < 0 || cnt > 64) return;
-        void** plates = (void**)((uintptr_t)arr + 0x20);
-        void* str = mkStr([NSString stringWithUTF8String:customPlateText]);
-        if (!str) return;
-        if (!g_plateEmptyStr) g_plateEmptyStr = mkStr(@"");
-        for (int i = 0; i < cnt; i++) {
-            void* pv = plates[i];
-            if (!ptrOk(pv)) continue;
-            *(unsigned char*)((uintptr_t)pv + g_offPlateDisableSplit) = 1; // disableSplit = true
-            void* parts = *(void**)((uintptr_t)pv + g_offPlateParts);       // TMP_Text[]
-            if (!ptrOk(parts)) continue;
-            int pc = (int)(*(uintptr_t*)((uintptr_t)parts + 0x18));
-            if (pc < 0 || pc > 32) continue;
-            void** tp = (void**)((uintptr_t)parts + 0x20);
-            // v114.52: per-karakter (v114.41) GERI ALINDI. Kullanici "HAT gorunen ama
-            // CALISAN" surumu istiyor — basit yol: tum metni part[0]'a, digerleri bos.
-            // (Ekranda kayik/kesik gorunebilir ama plaka degisir ve COKME yok.)
-            for (int k = 0; k < pc; k++) {
-                void* t = tp[k];
-                if (!ptrOk(t)) continue;
-                void* pa[1]; pa[0] = (k == 0) ? str : g_plateEmptyStr;   // ilk parca=metin, digerleri bos
-                few1n_safeInvoke(g_mTmpSetText, t, pa);
-            }
-        }
-    } @catch (...) {}
+    return;
 }
 
 // Resmi PlateUIElement akisini kullanir: PlayerManager.goy(...) sunucuya gider,
@@ -8646,7 +8602,7 @@ static void few1n_liveSetupContext(void) {
     };
 
     JSValue *api = [JSValue valueWithNewObjectInContext:g_liveCtx];
-    api[@"nativeVersion"] = @"128.9";
+    api[@"nativeVersion"] = @"129.0";
 
     api[@"log"] = ^(NSString *msg) {
         if (msg) FLog([NSString stringWithFormat:@"⚡[LIVE] %@", msg]);
@@ -9401,14 +9357,9 @@ static void h_smPUN(void* self) {
     if (o_smPUN) o_smPUN(self);
 }
 
-// ===== CUSTOM PLATE =====
+// ===== CUSTOM PLATE (v129.0: yerel plaka ezmesi kaldırıldı) =====
 static void (*o_plateChange)(void*, struct PlateHolder) = NULL;
 static void h_plateChange(void* self, struct PlateHolder holder) {
-    fPlate++;
-    if (isCustomPlateEnabled && customPlateText[0] != '\0') {
-        void* r = mkStr([NSString stringWithUTF8String:customPlateText]);
-        if (r) holder.t = r;
-    }
     if (o_plateChange) o_plateChange(self, holder);
 }
 
@@ -11700,8 +11651,6 @@ static UIViewController* few1n_topVC(void) {
     y = [self actionRow:@"💿  Jant Rengi (Herkeste)" color:C_GOLD atY:y action:@selector(setRimColor)];
     y = [self actionRow:@"🛢️  Lastik Değiştir (Herkeste)" color:C_ON atY:y action:@selector(cycleTire)];
     y = [self actionRow:@"🏎️  Stance / Kamber (Herkeste)" color:C_GOLD atY:y action:@selector(setStanceMenu)];
-    self.plateBtn = [self actionButtonRow:&y];
-    [self.plateBtn addTarget:self action:@selector(editPlate) forControlEvents:UIControlEventTouchUpInside];
 
     // ========================================================================
     // 4) 🏎️ SÜRÜŞ, MOTOR, FİZİK & UÇUŞ
@@ -12864,12 +12813,6 @@ static BOOL g_favDidMove = NO;
     else
         [self.moneyBtn setTitle:[NSString stringWithFormat:@"\U0001F4B5 %@ Para Ekle", [self shortNum:customMoneyAmount]] forState:UIControlStateNormal];
     [self.moneyBtn setTitleColor:C_GOLD forState:UIControlStateNormal];
-
-    if (isCustomPlateEnabled)
-        [self.plateBtn setTitle:[NSString stringWithFormat:@"\U0001F4DD Yerel Plaka: %s", customPlateText] forState:UIControlStateNormal];
-    else
-        [self.plateBtn setTitle:@"\U0001F4DD Yerel Plaka Onizlemesi" forState:UIControlStateNormal];
-    [self.plateBtn setTitleColor:isCustomPlateEnabled ? C_ON : C_GOLD forState:UIControlStateNormal];
 }
 
 // v121 FPS/ISINMA: frameTick hizini ayarla (ProMotion'da 120Hz'e cikmasin). Sadece degisince uygular.
@@ -18621,14 +18564,8 @@ static void few1n_joinTargetRoom(NSString *nm) {
 }
 
 - (void)editPlate {
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"\U0001F522 Yerel Plaka Onizlemesi" message:@"Yalnizca bu cihazda gorunecek yazi:" preferredStyle:UIAlertControllerStyleAlert];
-    [ac addTextFieldWithConfigurationHandler:^(UITextField *tf){ tf.placeholder = @"FEW1N"; if (isCustomPlateEnabled) tf.text = [NSString stringWithUTF8String:customPlateText]; tf.clearButtonMode = UITextFieldViewModeAlways; }];
-    [ac addAction:[UIAlertAction actionWithTitle:@"Uygula" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
-        NSString *t = ac.textFields.firstObject.text;
-        if (t.length > 0) { strncpy(customPlateText, t.UTF8String, sizeof(customPlateText)-1); customPlateText[sizeof(customPlateText)-1]='\0'; isCustomPlateEnabled = true; saveStr(@"plateText", t); saveBool(@"plateEnabled", true); [self refreshUI]; }
-    }]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"Kapat" style:UIAlertActionStyleCancel handler:^(UIAlertAction *a){ isCustomPlateEnabled = false; saveBool(@"plateEnabled", false); [self refreshUI]; }]];
-    [self present:ac];
+    isCustomPlateEnabled = false;
+    saveBool(@"plateEnabled", false);
 }
 
 - (void)spinServerPlate {
@@ -18660,6 +18597,8 @@ static void few1n_joinTargetRoom(NSString *nm) {
     [ac addAction:[UIAlertAction actionWithTitle:@"Uygula & Yayınla" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         NSString *t = ac.textFields.firstObject.text;
         if (!t || t.length == 0) return;
+        isCustomPlateEnabled = false;
+        saveBool(@"plateEnabled", false);
         strncpy(customPlateText, t.UTF8String, sizeof(customPlateText)-1);
         customPlateText[sizeof(customPlateText)-1] = '\0';
         bool ok = few1n_applyServerPlate(t);
@@ -21228,7 +21167,7 @@ static void restoreSettings(void) {
     spamStyle              = loadInt(@"spamStyle", 0);
     NSString* rn = loadStr(@"roomName", @"<b><color=#FF0000>FEW1N</color></b>");
     strncpy(customRoomName, rn.UTF8String, sizeof(customRoomName)-1); customRoomName[sizeof(customRoomName)-1]='\0';
-    isCustomPlateEnabled   = loadBool(@"plateEnabled", false);
+    isCustomPlateEnabled   = false; saveBool(@"plateEnabled", false);
     isMasterClaimDisabled  = loadBool(@"masterClaimOff", false);   // v70 modu tercihi
     // v90: RCCP toggle'lar crash sebep oluyor — HEPSI ZORLA KAPALI (offset uyumsuzluğu memory corruption)
     isBrakeGlowEnabled        = false; saveBool(@"brakeglow", false);
