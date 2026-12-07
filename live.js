@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.33 — 🌍 KAZAKÇA/KIRGIZCA KİRİL + DEEPL AKILLI YÖNLENDİRME
+// FEW1N LIVE OTA SCRIPT (live.js) v6.34 — 🧪 DEEPL KEY & KOTA KONTROL EKRANI
 // ============================================================================
 
-FEW1N.setMeta("6.33", "🌍 Rusça/Çince/İngilizce DeepL + Kazakça/Kırgızca/Özbekçe Kiril Akıllı Google Çeviri");
+FEW1N.setMeta("6.34", "🧪 DeepL Key/Kota Canlı Kontrol Ekranı + 🌍 DeepL & Kazakça/Kırgızca Akıllı Çeviri");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -2308,6 +2308,68 @@ addBtnIn("💬", "tr_set_deepl_key", "🔑 DeepL Free API Key Gir (500K Karakter
                 "⚠️ DeepL Anahtarı Yanıt Vermedi (HTTP " + (errCode || 0) + ")",
                 "Anahtar kaydedildi ama test başarısız oldu (403=hatalı key, 456=kota dolu).\n" +
                 "Çeviriler şimdilik otomatik Google + Argo motorundan devam edecek."
+            );
+        });
+    });
+});
+
+addBtnIn("💬", "tr_check_deepl_key", "🧪 DeepL Key & Kota Kontrolü (Canlı Test)", "white", function () {
+    if (!g_deepLKey) {
+        FEW1N.alert("⚠️ DeepL Key Yok", "Henüz DeepL API anahtarı girilmemiş.\nŞu an ücretsiz Google + Argo motoru kullanılıyor.\n\nÖnce '🔑 DeepL Free API Key Gir' butonundan anahtarını ekle.");
+        return;
+    }
+    if (!FEW1N.httpFetch) {
+        FEW1N.alert("⚠️", "httpFetch desteklenmiyor (v128.1+ dylib gerekli).");
+        return;
+    }
+
+    var isFree = /:fx$/i.test(g_deepLKey);
+    var base = isFree ? "https://api-free.deepl.com" : "https://api.deepl.com";
+    var masked = g_deepLKey.substring(0, 6) + "..." + g_deepLKey.slice(-6);
+    var headers = { "Authorization": "DeepL-Auth-Key " + g_deepLKey };
+    var t0 = Date.now();
+
+    FEW1N.httpFetch(base + "/v2/usage", "GET", "", headers, function (uCode, uResp) {
+        var quotaLine = "Okunamadı (HTTP " + (uCode || 0) + ")";
+        var keyStatus = (uCode === 200) ? "✅ GEÇERLİ & AKTİF"
+                      : (uCode === 403) ? "❌ HATALI / İPTAL EDİLMİŞ (403)"
+                      : (uCode === 456) ? "⚠️ KOTA DOLU (456)"
+                      : ("⚠️ HATA (HTTP " + (uCode || 0) + ")");
+
+        if (uCode === 200 && uResp) {
+            try {
+                var uj = JSON.parse(uResp);
+                var used = Number(uj.character_count) || 0;
+                var lim  = Number(uj.character_limit) || 500000;
+                var rem  = Math.max(0, lim - used);
+                var pct  = lim > 0 ? ((used * 100.0) / lim).toFixed(1) : "0.0";
+                quotaLine = used + " / " + lim + " (%" + pct + ")\nKalan: " + rem + " karakter";
+            } catch (e) {}
+        }
+
+        // 2. Adım: Canlı RU -> TR çeviri testi + gecikme (ms) ölçümü
+        var t1 = Date.now();
+        tryDeepLTranslate("Привет, погнали на гонку!", "ru", "tr", function (trOut, det) {
+            var ms = Date.now() - t1;
+            var totalMs = Date.now() - t0;
+            FEW1N.alert(
+                "🧪 DeepL Key Kontrol Ekranı",
+                "Durum: " + keyStatus + "\n" +
+                "Plan: DeepL " + (isFree ? "Free (:fx)" : "Pro") + " | Key: " + masked + "\n" +
+                "Kota: " + quotaLine + "\n\n" +
+                "Canlı Test (" + ms + " ms · " + String(det || "ru").toUpperCase() + "→TR):\n" +
+                "• 'Привет, погнали на гонку!'\n" +
+                "→ '" + trOut + "'\n\n" +
+                "Toplam Süre: " + totalMs + " ms · Motor: ✅ DeepL"
+            );
+        }, function (tCode) {
+            FEW1N.alert(
+                "🧪 DeepL Key Kontrol Ekranı",
+                "Durum: " + keyStatus + "\n" +
+                "Plan: DeepL " + (isFree ? "Free (:fx)" : "Pro") + " | Key: " + masked + "\n" +
+                "Kota: " + quotaLine + "\n\n" +
+                "Canlı Çeviri Testi: ❌ BAŞARISIZ (HTTP " + (tCode || 0) + ")\n" +
+                "Aktif Yedek Motor: Google + Argo (otomatik devrede)"
             );
         });
     });
