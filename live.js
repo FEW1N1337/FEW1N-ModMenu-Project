@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.32 — 🔑 DEEPL FREE API + 🇷🇺⇄🇹🇷 İSABETLİ ÇEVİRİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.33 — 🌍 KAZAKÇA/KIRGIZCA KİRİL + DEEPL AKILLI YÖNLENDİRME
 // ============================================================================
 
-FEW1N.setMeta("6.32", "🔑 DeepL Free API Desteği (500K/Ay) + 🇷🇺⇄🇹🇷 Çift Yönlü Yüksek İsabetli Çeviri");
+FEW1N.setMeta("6.33", "🌍 Rusça/Çince/İngilizce DeepL + Kazakça/Kırgızca/Özbekçe Kiril Akıllı Google Çeviri");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1878,9 +1878,32 @@ function tryDeepLTranslate(prep, sl, tl, onDone, onFail) {
     });
 }
 
+// Kazakça / Kırgızca / Özbekçe (Kiril) algılayıcı — DeepL bu dilleri desteklemediği için
+// doğrudan Google (sl=auto -> KK/KY/UZ) motoruna yönlendirilir!
+var kTurkicCyrillicWords = [
+    "сен", "мен", "кел", "келсен", "келсеен", "бер", "бери", "жумс", "жумыс", "истей",
+    "жака", "жакаа", "жакка", "мнау", "мынау", "анау", "кайда", "калай", "салем",
+    "рахмет", "жок", "бар", "бауыр", "бауырым", "досым", "керек", "неге", "бол",
+    "болады", "кет", "кеттик", "отыр", "тур", "жатыр", "ия", "жарайды", "дурыс",
+    "казак", "кыргыз", "озбек", "жаксы", "жаман", "канша", "ким", "не", "биз", "сиз"
+];
+
+function isLikelyTurkicCyrillic(txt) {
+    if (!txt) return false;
+    // Kazakça / Kırgızca / Özbekçe / Tacikçe özel Kiril harfleri
+    if (/[әғқңөұүһіӘҒҚҢӨҰҮҺІ]/.test(txt)) return true;
+    var low = String(txt).toLowerCase();
+    for (var i = 0; i < kTurkicCyrillicWords.length; i++) {
+        var w = kTurkicCyrillicWords[i];
+        var re = new RegExp("(^|\\s|[!?.,])" + w + "(?=\\s|$|[!?.,]|син|сын|дар|дер|тар|тер|лар|лер|ма|ме|ба|бе|па|пе|ни|ны|нин|нын)", "i");
+        if (re.test(low)) return true;
+    }
+    return false;
+}
+
 // 4 katmanlı yüksek isabetli ücretsiz çeviri motoru:
-// 0) DeepL Free API (Key giriliyse 1. sırada — en doğal 🇷🇺⇄🇹🇷 çeviri)
-// 1) translate.googleapis.com (sl=tr / sl=ru / sl=auto)
+// 0) DeepL Free API (Rusça/İngilizce/Çince/Arapça/Avrupa dilleri — Key giriliyse 1. sırada)
+// 1) translate.googleapis.com (Kazakça/Kırgızca/Özbekçe + DeepL yedek)
 // 2) clients5.google.com/translate_a/t (yedek Google motoru)
 // 3) api.mymemory.translated.net (bağımsız yedek)
 function freeTranslateText(text, targetLang, cb, sourceLang) {
@@ -1889,15 +1912,17 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
     var prep = String(text || "").trim();
     if (!prep) { cb("", sl); return; }
 
-    // Kiril algılanırsa (Ukraynaca özel harf yoksa) doğrudan sl="ru" kilitle -> yüksek isabet!
     var hasCyrillic = /[\u0400-\u04FF]/.test(prep);
     var hasUkrOnly = /[іїєґІЇЄҐ]/.test(prep);
-    if (sl === "auto" && hasCyrillic && !hasUkrOnly) {
+    var isTurkicCyr = hasCyrillic && isLikelyTurkicCyrillic(prep);
+
+    // Kazakça/Kırgızca/Özbekçe Kiril ise asla Rusçaya zorlama ve DeepL'i atla (DeepL desteklemez!)
+    if (sl === "auto" && hasCyrillic && !hasUkrOnly && !isTurkicCyr) {
         sl = "ru";
     }
 
     // 1) Rusça -> Türkçe: doğrudan hızlı oyun argosu sözlüğü + normalizasyon
-    if (sl === "ru" && tl === "tr") {
+    if (sl === "ru" && tl === "tr" && !isTurkicCyr) {
         var lowRu = prep.toLowerCase().replace(/[!?.,]+$/g, "").trim();
         if (kRuDirectTr[lowRu]) {
             cb(kRuDirectTr[lowRu], "ru");
@@ -1924,13 +1949,14 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
             }
             return;
         }
-        var gUrl1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sl + "&tl=" + tl + "&dt=t&q=" + q;
+        var gSl = isTurkicCyr ? "auto" : sl;
+        var gUrl1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + gSl + "&tl=" + tl + "&dt=t&q=" + q;
         FEW1N.httpFetch(gUrl1, "GET", "", {}, function (code, resp) {
             if (code === 200 && resp) {
                 try {
                     var parsed = JSON.parse(resp);
-                    var detected = (parsed && parsed[2]) ? String(parsed[2]).toLowerCase() : sl;
-                    if (sl === "auto" && detected === tl.toLowerCase()) { cb("", detected); return; }
+                    var detected = (parsed && parsed[2]) ? String(parsed[2]).toLowerCase() : gSl;
+                    if (gSl === "auto" && detected === tl.toLowerCase()) { cb("", detected); return; }
                     var segs = parsed && parsed[0];
                     if (segs && segs.length > 0) {
                         var out = "";
@@ -1943,12 +1969,12 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
                 } catch (e) {}
             }
             // 2. Katman: clients5.google.com
-            var gUrl2 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=" + sl + "&tl=" + tl + "&q=" + q;
+            var gUrl2 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=" + gSl + "&tl=" + tl + "&q=" + q;
             FEW1N.httpFetch(gUrl2, "GET", "", {}, function (c2, r2) {
                 if (c2 === 200 && r2) {
                     try {
                         var p2 = JSON.parse(r2);
-                        var tr2 = "", det2 = sl;
+                        var tr2 = "", det2 = gSl;
                         if (Array.isArray(p2) && p2.length > 0) {
                             if (typeof p2[0] === "string") {
                                 tr2 = p2[0];
@@ -1958,19 +1984,19 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
                             }
                         }
                         tr2 = String(tr2 || "").trim();
-                        if (sl === "auto" && det2 === tl.toLowerCase()) { cb("", det2); return; }
+                        if (gSl === "auto" && det2 === tl.toLowerCase()) { cb("", det2); return; }
                         if (tr2.length > 0) { cb(tr2, det2); return; }
                     } catch (e) {}
                 }
                 // 3. Katman: MyMemory
-                var pair = (sl === "auto" ? "Autodetect" : sl) + "|" + tl;
+                var pair = (gSl === "auto" ? "Autodetect" : gSl) + "|" + tl;
                 var mUrl = "https://api.mymemory.translated.net/get?q=" + q + "&langpair=" + encodeURIComponent(pair);
                 FEW1N.httpFetch(mUrl, "GET", "", {}, function (c3, r3) {
                     if (c3 === 200 && r3) {
                         try {
                             var j3 = JSON.parse(r3);
                             var tr3 = j3 && j3.responseData && j3.responseData.translatedText;
-                            if (tr3 && tr3.trim().length > 0) { cb(tr3.trim(), sl); return; }
+                            if (tr3 && tr3.trim().length > 0) { cb(tr3.trim(), gSl); return; }
                         } catch (e) {}
                     }
                     cb("", "");
@@ -1979,7 +2005,7 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
         });
     };
 
-    if (g_deepLKey) {
+    if (g_deepLKey && !isTurkicCyr) {
         tryDeepLTranslate(prep, sl, tl, cb, runGoogleFallback);
     } else {
         runGoogleFallback();
