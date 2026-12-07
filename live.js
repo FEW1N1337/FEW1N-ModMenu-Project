@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.29 — 🌍 CHAT ÇEVİRİCİ NICK EŞLEŞME & OTO GÖNDER FIX
+// FEW1N LIVE OTA SCRIPT (live.js) v6.30 — 🌍 TÜRKÇEYİ ENGELLE, SADECE ÇEVİRİYİ GÖNDER
 // ============================================================================
 
-FEW1N.setMeta("6.29", "🌍 Oyun Chatinden Türkçe Yazınca Seçili Dilde Otomatik Gönder (Nick/Tag Fix + 16 Dil)");
+FEW1N.setMeta("6.30", "🌍 Oyun Chatinde Türkçe Mesajı Engeller, Odaya Sadece Seçili Dildeki Çeviriyi Gönderir (16 Dil)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -23,6 +23,8 @@ var g_autoTrLastOzaLen = -1;
 var g_outTrLang       = "en";
 var g_autoOutTrOn     = false;
 var g_outTrSentSet    = {};
+var g_chatInpWasFocused = false;
+var g_chatInpDraft      = "";
 var g_keepRoomTopOn  = false;
 var g_chromeOn       = false;
 var g_darkGlassOn    = false;
@@ -1680,14 +1682,16 @@ function sendTranslatedRoomMsg(msg) {
 
     var cm = getChatMgrForTr();
     if (cm) {
-        try { if (FEW1N.writeFloat) FEW1N.writeFloat(cm, 0x78, -999.0); } catch (e) {}
+        if (!g_autoOutTrOn) {
+            try { if (FEW1N.writeFloat) FEW1N.writeFloat(cm, 0x78, -999.0); } catch (e) {}
+        }
         try {
             if (FEW1N.sendRPC && FEW1N.sendRPC(cm, "SendRPC", 0, [{ t: "s", v: m }])) {
                 return true;
             }
         } catch (e) {}
     }
-    if (FEW1N.sendChat) {
+    if (!g_autoOutTrOn && FEW1N.sendChat) {
         try { return !!FEW1N.sendChat(m); } catch (e) {}
     }
     return false;
@@ -1856,6 +1860,7 @@ function handleIncomingChatForAutoTr(rawLine) {
     if (!body) return;
 
     var isFromMe = isMyChatSender(sender);
+    if (isFromMe) return; // Kendi mesajımız artık gönderilmeden önce ChatUI.input'tan yakalanır!
 
     var seenKey = sender.toLowerCase() + "|" + body;
     if (g_autoTrSeen[seenKey]) return;
@@ -1863,21 +1868,7 @@ function handleIncomingChatForAutoTr(rawLine) {
     var seenKeys = Object.keys(g_autoTrSeen);
     if (seenKeys.length > 80) delete g_autoTrSeen[seenKeys[0]];
 
-    // A) KENDİ MESAJIM -> Oyun chat kutusundan Türkçe yazdıysam seçili dile çevirip odaya at!
-    if (isFromMe) {
-        if (!g_autoOutTrOn) return;
-        if (g_outTrSentSet[body.toLowerCase()]) return; // Zaten çevrilip gönderilmiş
-        if (body.length < 2) return;
-        var tgt = g_outTrLang || "en";
-        freeTranslateText(body, tgt, function (translated) {
-            if (!translated || translated.toLowerCase() === body.toLowerCase()) return;
-            sendTranslatedRoomMsg(translated);
-            FEW1N.log("🌐 [OTO TR→" + tgt.toUpperCase() + "] " + body + " => " + translated);
-        }, "tr");
-        return;
-    }
-
-    // B) DİĞER OYUNCULAR -> Yabancı dilse direkt chat kutusunda yeşil [DİL→TR] olarak çevir!
+    // DİĞER OYUNCULAR -> Yabancı dilse direkt chat kutusunda yeşil [DİL→TR] olarak çevir!
     if (!g_autoTrOn || !isLikelyForeignMsg(body)) return;
 
     var now = Date.now();
@@ -1895,8 +1886,61 @@ function handleIncomingChatForAutoTr(rawLine) {
     }, "auto");
 }
 
+// Oyun içi chat kutusuna Türkçe yazıldığında:
+// 1) ChatManager.ozf (0x78) = 9999999 ile ham Türkçenin sunucuya gitmesini engeller
+// 2) Klavye/Gönder kapanınca TMP_InputField metnini alıp çevirir ve SADECE çeviriyi SendRPC ile atar!
+function pollChatInputForAutoOutTr() {
+    if (!g_autoOutTrOn || !FEW1N.readPtr) return;
+    var cm = getChatMgrForTr();
+    if (!cm) {
+        g_chatInpWasFocused = false;
+        g_chatInpDraft = "";
+        return;
+    }
+
+    // Ham Türkçenin ChatManager.Send() ile gitmesini engelle (SendRPC bu kilitten etkilenmez)
+    try { if (FEW1N.writeFloat) FEW1N.writeFloat(cm, 0x78, 9999999.0); } catch (e) {}
+
+    var cui = "";
+    try { cui = FEW1N.readPtr(cm, 0x40) || ""; } catch (e) {}
+    if (!cui || String(cui).indexOf("@0x") !== 0) return;
+    var inp = "";
+    try { inp = FEW1N.readPtr(cui, 0x30) || ""; } catch (e) {}
+    if (!inp || String(inp).indexOf("@0x") !== 0) return;
+
+    var focused = false;
+    var curTxt = "";
+    try { focused = !!FEW1N.invoke(inp, "TMPro", "TMP_InputField", "get_isFocused", []); } catch (e) {}
+    try { curTxt = String(FEW1N.invoke(inp, "TMPro", "TMP_InputField", "get_text", []) || "").trim(); } catch (e) {}
+
+    if (focused) {
+        g_chatInpWasFocused = true;
+        if (curTxt.length > 0) g_chatInpDraft = curTxt;
+        return;
+    }
+
+    if (g_chatInpWasFocused) {
+        g_chatInpWasFocused = false;
+        var canceled = false;
+        try { canceled = !!FEW1N.invoke(inp, "TMPro", "TMP_InputField", "get_wasCanceled", []); } catch (e) {}
+        var toSend = curTxt || g_chatInpDraft;
+        g_chatInpDraft = "";
+        if (canceled || !toSend || toSend.length < 1) return;
+
+        // Kutu içindeki Türkçe yazıyı temizle
+        try { FEW1N.invoke(inp, "TMPro", "TMP_InputField", "set_text", [""]); } catch (e) {}
+
+        var tgt = g_outTrLang || "en";
+        freeTranslateText(toSend, tgt, function (translated) {
+            var outMsg = (translated && translated.length > 0) ? translated : toSend;
+            sendTranslatedRoomMsg(outMsg);
+            FEW1N.log("🌐 [SADECE ÇEVİRİ TR→" + tgt.toUpperCase() + "] " + toSend + " => " + outMsg);
+        }, "tr");
+    }
+}
+
 function pollChatOzaForAutoTr() {
-    if ((!g_autoTrOn && !g_autoOutTrOn) || !FEW1N.readPtr) return;
+    if (!g_autoTrOn || !FEW1N.readPtr) return;
     var cm = getChatMgrForTr();
     if (!cm) { g_autoTrLastOzaLen = -1; return; }
     var oza = "";
@@ -1938,9 +1982,12 @@ if (FEW1N.onChatMessage) {
 
 if (FEW1N.onTick) {
     FEW1N.onTick(function () {
-        if (!g_autoTrOn && !g_autoOutTrOn) return;
+        if (g_autoOutTrOn) {
+            pollChatInputForAutoOutTr(); // Her tick (~0.3sn) anında yakala ki Türkçe hiç kaçmasın
+        }
+        if (!g_autoTrOn) return;
         g_autoTrPollTick++;
-        if ((g_autoTrPollTick % 2) !== 0) return; // ~0.6sn aralıkla hızlı oza kontrolü
+        if ((g_autoTrPollTick % 2) !== 0) return; // ~0.6sn aralıkla gelen yabancı mesaj kontrolü
         pollChatOzaForAutoTr();
     });
 }
@@ -1963,12 +2010,19 @@ if (_origAddTog || _origAddTogIn) {
     var _outCur = addTogIn(
         "💬",
         "auto_out_tr_chat",
-        "🔄 Oyun Chatinden Türkçe Yazınca Seçili Dilde Otomatik At",
-        "Oyun içi chat kutusuna Türkçe yazdığında seçili dile (EN/RU/AR...) çevirip anında odaya gönderir",
+        "🔄 Oyun Chatinden Türkçe Yazınca SADECE Çeviriyi Gönder",
+        "Ham Türkçeyi engeller, odaya yalnızca seçtiğin dildeki (EN/RU/AR...) çeviriyi gönderir",
         false,
         function (isOn) {
             g_autoOutTrOn = !!isOn;
-            g_autoTrLastOzaLen = -1;
+            g_chatInpWasFocused = false;
+            g_chatInpDraft = "";
+            if (!g_autoOutTrOn) {
+                var cmOff = getChatMgrForTr();
+                if (cmOff && FEW1N.writeFloat) {
+                    try { FEW1N.writeFloat(cmOff, 0x78, -999.0); } catch (e) {}
+                }
+            }
             syncLiveTickActive();
         }
     );
