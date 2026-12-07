@@ -1,19 +1,19 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.24 — 🔴🟡 EMOJİSİZ GERÇEK RENKLİ CHAT (KONUM KORUMALI)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.25 — 🛑 OTO PLAKA DEĞİŞİMİ & RESET İPTAL EDİLDİ
 // ============================================================================
 
-FEW1N.setMeta("6.24", "🔴 Kırmızı + 🟡 Sarı Emojisiz Gerçek Renkli Chat (Konum Korumalı Hızlı Döngü)");
+FEW1N.setMeta("6.25", "🛑 Otomatik Plaka Değişimi / Reset Döngüleri Tamamen Kaldırıldı + 🔴🟡 Konum Korumalı Renkli Chat");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
 var g_akTick          = 0;
 var g_akBlockedCnt    = 0;
 var g_rainbowPaintOn  = false;
-var g_rainbowPlateOn = false;
-var g_policePaintOn  = false;
-var g_animPlateOn    = false;
-var g_animPlateTick  = 0;
-var g_animPlateIdx   = 0;
+var g_rainbowPlateOn  = false;
+var g_policePaintOn   = false;
+var g_animPlateOn     = false;
+var g_animPlateTick   = 0;
+var g_animPlateIdx    = 0;
 var g_autoTrOn       = false;
 var g_autoTrLastMs   = 0;
 var g_autoTrLog      = [];
@@ -68,7 +68,7 @@ var _origRename   = FEW1N.renameMenuRow;
 var _masterTickReg = false;
 
 function hasAnyActiveLiveJob() {
-    if (g_antiKickOtaOn || g_rainbowPaintOn || g_rainbowPlateOn || g_policePaintOn || g_animPlateOn ||
+    if (g_antiKickOtaOn || g_rainbowPaintOn || g_policePaintOn ||
         g_keepRoomTopOn || g_turboRoomOn || g_sniperOn || g_joinTestRoom !== "" ||
         g_joinLeaveWait > 0 || g_joinRestoreTick > 0) return true;
     if (g_autoBanVkOn) {
@@ -1352,17 +1352,12 @@ if ((_origAddTog || _origAddTogIn) && FEW1N.onTick) {
     });
     if (_ppCur !== undefined) g_policePaintOn = !!_ppCur;
 
-    var _plCur = addTogIn("🎨", "rainbow_plate", "⚡ Gökkuşağı 2 Satır Plaka (Herkeste Canlı)", "Kayıtlı 2 satır plakanı gökkuşağı renginde döndürür", false, function (isOn) {
-        g_rainbowPlateOn = !!isOn;
-    });
-    if (_plCur !== undefined) g_rainbowPlateOn = !!_plCur;
-
     var palette = [
         [255, 0, 40, "#FF0028"], [255, 140, 0, "#FF8C00"], [255, 230, 0, "#FFE600"],
         [0, 255, 80, "#00FF50"], [0, 220, 255, "#00DCFF"], [90, 60, 255, "#5A3CFF"], [255, 0, 220, "#FF00DC"]
     ];
     FEW1N.onTick(function () {
-        if (!g_rainbowPaintOn && !g_rainbowPlateOn && !g_policePaintOn) return;
+        if (!g_rainbowPaintOn && !g_policePaintOn) return;
         g_tickCount++;
         var period = g_policePaintOn ? 3 : 5;
         if (g_tickCount % period !== 0) return;
@@ -1376,9 +1371,6 @@ if ((_origAddTog || _origAddTogIn) && FEW1N.onTick) {
             arr.push({ key: "MPaint", value: JSON.stringify(mp) });
         } else if (g_rainbowPaintOn) {
             arr.push({ key: "MPaint", value: JSON.stringify({ r: c1[0], g: c1[1], b: c1[2], r2: c2[0], g2: c2[1], b2: c2[2], t: 1 }) });
-        }
-        if (g_rainbowPlateOn) {
-            arr.push({ key: "MPlate", value: JSON.stringify({ c: "eu1", t: formatPlateRich(getSavedPlateRaw(), c1[3], 250) }) });
         }
         if (arr.length > 0) applyAndSaveToMyCar("", JSON.stringify({ tuners: arr }), false);
     });
@@ -1583,7 +1575,7 @@ addBtnIn("🎨", "ai_dream_car", "🎨 AI Hayal Et -> Arabaya Bas (Doğal Dil Ta
                     { key: "DiskColor", value: JSON.stringify({ r: d[0], g: d[1], b: d[2], a: 1 }) },
                     { key: "Chrome", value: cfg.chrome ? "1" : "0" },
                     { key: "GlassColor", value: JSON.stringify({ r: 0, g: 0, b: 0, a: cfg.darkGlass ? 0.96 : 0.35 }) },
-                    { key: "MPlate", value: JSON.stringify({ country: "TR", plate: pTxt }) }
+                    { key: "MPlate", value: JSON.stringify({ c: "eu1", t: pTxt }) }
                 ];
                 if (applyAndSaveToMyCar("AI Tasarım", JSON.stringify({ tuners: tuners }), false)) {
                     FEW1N.alert("🎨 AI Tasarım Uygulandı!",
@@ -1598,72 +1590,8 @@ addBtnIn("🎨", "ai_dream_car", "🎨 AI Hayal Et -> Arabaya Bas (Doğal Dil Ta
     );
 });
 
-// ============================================================================
-// 🚔 #1 ANİMASYONLU 3D PLAKA — HERKESTE (POLİS ⇄ DUR! / ÖZEL KAYAN YAZI — v5.9)
-// ============================================================================
-function getAnimPlateFrames() {
-    var raw = FEW1N.getPref ? FEW1N.getPref("anim_plate_frames", "POLİS|#FF1133;DUR!|#0099FF") : "POLİS|#FF1133;DUR!|#0099FF";
-    var parts = String(raw || "").split(";");
-    var out = [];
-    for (var i = 0; i < parts.length; i++) {
-        var p = parts[i].trim();
-        if (!p) continue;
-        var sp = p.split("|");
-        var txt = (sp[0] || "FEW1N").trim();
-        var col = (sp[1] && sp[1].trim().charAt(0) === "#") ? sp[1].trim() : "#FFD700";
-        out.push({ text: txt, color: col });
-    }
-    if (out.length === 0) out.push({ text: "POLİS", color: "#FF1133" }, { text: "DUR!", color: "#0099FF" });
-    return out;
-}
-
-function applyAnimPlateStep() {
-    var frames = getAnimPlateFrames();
-    var fr = frames[g_animPlateIdx % frames.length];
-    g_animPlateIdx = (g_animPlateIdx + 1) % frames.length;
-    var rich = "<size=250><color=" + fr.color + "><b>" + fr.text + "</b></color></size>";
-    var payload = JSON.stringify({ tuners: [{ key: "MPlate", value: JSON.stringify({ country: "TR", plate: rich }) }] });
-    applyAndSaveToMyCar("", payload, false);
-}
-
-if (_origAddTog || _origAddTogIn) {
-    var _apCur = addTogIn("🎨", "anim_3d_plate", "🚔 Animasyonlu 3D Plaka (POLİS ⇄ DUR! — HERKESTE)", "Her 1.5sn'de bir plaka metni & rengi otomatik değişir (herkeste görünür)", false, function (isOn) {
-        g_animPlateOn = !!isOn;
-        if (g_animPlateOn) {
-            g_rainbowPlateOn = false;
-            g_animPlateIdx = 0;
-            g_animPlateTick = 0;
-            applyAnimPlateStep();
-        }
-    });
-    if (_apCur !== undefined) g_animPlateOn = !!_apCur;
-}
-
-addBtnIn("🎨", "anim_3d_plate_edit", "✏️ Animasyon Plaka Karelerini Ayarla", "gold", function () {
-    var cur = FEW1N.getPref ? FEW1N.getPref("anim_plate_frames", "POLİS|#FF1133;DUR!|#0099FF") : "POLİS|#FF1133;DUR!|#0099FF";
-    FEW1N.prompt(
-        "✏️ Animasyonlu Plaka Kareleri",
-        "Kareleri ';' ile, metin ve rengi '|' ile ayır.\nÖrnekler:\n• POLİS|#FF1133;DUR!|#0099FF\n• FEW1N|#FFD700;KING|#00FFFF;VIP|#FF00FF",
-        "POLİS|#FF1133;DUR!|#0099FF",
-        cur,
-        function (val) {
-            if (!val || !val.trim()) return;
-            if (FEW1N.setPref) FEW1N.setPref("anim_plate_frames", val.trim());
-            g_animPlateIdx = 0;
-            if (g_animPlateOn) applyAnimPlateStep();
-            FEW1N.alert("✅ Kaydedildi!", "Yeni kareler:\n" + val.trim() + "\n\n'🚔 Animasyonlu 3D Plaka' açıksa hemen dönmeye başlar!");
-        }
-    );
-});
-
-if (FEW1N.onTick) {
-    FEW1N.onTick(function () {
-        if (!g_animPlateOn) return;
-        g_animPlateTick++;
-        if (g_animPlateTick % 5 !== 0) return; // ~1.5sn (5 * 0.3s) — kasma & RPC flood yapmaz
-        applyAnimPlateStep();
-    });
-}
+// v6.25: Otomatik plaka değiştirme/resetleme döngüleri (rainbow_plate & anim_3d_plate)
+// kullanıcı isteğiyle tamamen kaldırıldı — plaka yalnızca manuel değiştirilir.
 
 // ============================================================================
 // 🌍 #6 OTO YABANCI CHAT ÇEVİRİCİ (-> TÜRKÇE, CANLI DİNLEYİCİ — v5.9)
