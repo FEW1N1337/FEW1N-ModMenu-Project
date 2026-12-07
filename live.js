@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.27 — 🌍 CANLI CHAT İÇİ YABANCI → TÜRKÇE ÇEVİRİCİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.28 — 🌍 GELİŞMİŞ ÇİFT YÖNLÜ CHAT ÇEVİRİCİ (16 DİL)
 // ============================================================================
 
-FEW1N.setMeta("6.27", "🌍 Yabancı Chat Mesajlarını (RU/EN/AR/DE...) Anında Chat Kutusunda Türkçeye Çevirir + 🌀 Oyuncu Orbit");
+FEW1N.setMeta("6.28", "🌍 Gelen Yabancı -> TR (16+ Dil, 3 Katmanlı Motor) + 🌐 Türkçe Yaz -> Seçili Dilde Otomatik Gönder");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -20,6 +20,9 @@ var g_autoTrLog       = [];
 var g_autoTrSeen      = {};
 var g_autoTrPollTick  = 0;
 var g_autoTrLastOzaLen = -1;
+var g_outTrLang       = "en";
+var g_autoOutTrOn     = false;
+var g_outTrSentSet    = {};
 var g_keepRoomTopOn  = false;
 var g_chromeOn       = false;
 var g_darkGlassOn    = false;
@@ -80,7 +83,7 @@ var _origRename   = FEW1N.renameMenuRow;
 var _masterTickReg = false;
 
 function hasAnyActiveLiveJob() {
-    if (g_antiKickOtaOn || g_rainbowPaintOn || g_policePaintOn || g_autoTrOn ||
+    if (g_antiKickOtaOn || g_rainbowPaintOn || g_policePaintOn || g_autoTrOn || g_autoOutTrOn ||
         g_keepRoomTopOn || g_turboRoomOn || g_sniperOn || g_joinTestRoom !== "" ||
         g_joinLeaveWait > 0 || g_joinRestoreTick > 0 || g_otaOrbitMode > 0) return true;
     if (g_autoBanVkOn) {
@@ -1606,15 +1609,41 @@ addBtnIn("🎨", "ai_dream_car", "🎨 AI Hayal Et -> Arabaya Bas (Doğal Dil Ta
 // kullanıcı isteğiyle tamamen kaldırıldı — plaka yalnızca manuel değiştirilir.
 
 // ============================================================================
-// 🌍 #6 CANLI CHAT İÇİ YABANCI → TÜRKÇE ÇEVİRİCİ (v6.27 — POPUP YOK, DİREKT CHAT'TE)
+// 🌍 #6 GELİŞMİŞ ÇİFT YÖNLÜ CHAT ÇEVİRİCİ (v6.28 — 16+ DİL · 3 KATMANLI MOTOR)
 // ============================================================================
+var kOutLangs = {
+    "en":    "İngilizce (EN)",
+    "ru":    "Rusça (RU)",
+    "ar":    "Arapça (AR)",
+    "de":    "Almanca (DE)",
+    "fr":    "Fransızca (FR)",
+    "es":    "İspanyolca (ES)",
+    "it":    "İtalyanca (IT)",
+    "pt":    "Portekizce (PT)",
+    "uk":    "Ukraynaca (UK)",
+    "pl":    "Lehçe (PL)",
+    "nl":    "Felemenkçe (NL)",
+    "fa":    "Farsça (FA)",
+    "az":    "Azerice (AZ)",
+    "zh-CN": "Çince (ZH)",
+    "ja":    "Japonca (JA)",
+    "ko":    "Korece (KO)"
+};
+
+(function loadSavedOutTrLang() {
+    if (!FEW1N.getPref) return;
+    var saved = String(FEW1N.getPref("out_tr_lang", "en") || "en").trim();
+    if (kOutLangs[saved]) g_outTrLang = saved;
+})();
+
 var kTrCommon = [
     "selam", "slm", "merhaba", "mrb", "naber", "nbr", "kanka", "knk", "abi", "reis",
     "gel", "git", "araba", "yaris", "yarış", "oda", "tamam", "tmm", "evet", "hayir", "hayır",
     "yok", "var", "guzel", "güzel", "kral", "hizli", "hızlı", "nasil", "nasıl", "nerede",
     "ben", "sen", "biz", "siz", "burada", "bekle", "dur", "bas", "gaz", "drift", "plaka",
     "kardes", "kardeş", "eyvallah", "eyw", "sagol", "sağol", "tesekkur", "teşekkür", "hocam",
-    "kac", "kaç", "nerde", "geldim", "gittim", "yapma", "atma", "kick", "banla", "turk", "türk"
+    "kac", "kaç", "nerde", "geldim", "gittim", "yapma", "atma", "kick", "banla", "turk", "türk",
+    "aynen", "olur", "olmaz", "degil", "değil", "hadi", "haydi", "boyle", "böyle", "suan", "şuan"
 ];
 
 function getChatMgrForTr() {
@@ -1627,10 +1656,11 @@ function getChatMgrForTr() {
     return (cm && String(cm).indexOf("@0x") === 0) ? cm : "";
 }
 
-function appendLocalTrLineToChat(tag, sender, translated) {
+function appendLocalTrLineToChat(tag, sender, translated, hexCol) {
     var cm = getChatMgrForTr();
     if (!cm) return false;
-    var line = "<color=#00FFAA>[" + tag + "] " + sender + ": " + translated + "</color>";
+    var col = hexCol || "#00FFAA";
+    var line = "<color=" + col + ">[" + tag + "] " + sender + ": " + translated + "</color>";
     try {
         FEW1N.invoke(cm, "", "ChatManager", "fzk", [line]);
         return true;
@@ -1638,33 +1668,68 @@ function appendLocalTrLineToChat(tag, sender, translated) {
     return false;
 }
 
+function sendTranslatedRoomMsg(msg) {
+    var m = String(msg || "").trim();
+    if (!m) return false;
+    if (m.length > 118) m = m.substring(0, 118);
+
+    // Kendi gönderdiğimiz çeviriyi tekrar çevirmemek için işaretle
+    g_outTrSentSet[m.toLowerCase()] = Date.now();
+    var sk = Object.keys(g_outTrSentSet);
+    if (sk.length > 40) delete g_outTrSentSet[sk[0]];
+
+    var cm = getChatMgrForTr();
+    if (cm) {
+        try { if (FEW1N.writeFloat) FEW1N.writeFloat(cm, 0x78, -999.0); } catch (e) {}
+        try {
+            if (FEW1N.sendRPC && FEW1N.sendRPC(cm, "SendRPC", 0, [{ t: "s", v: m }])) {
+                return true;
+            }
+        } catch (e) {}
+    }
+    if (FEW1N.sendChat) {
+        try { return !!FEW1N.sendChat(m); } catch (e) {}
+    }
+    return false;
+}
+
 function isLikelyForeignMsg(txt) {
     if (!txt || txt.length < 2) return false;
-    // Kiril (Rusça), Arapça, Yunanca, Çince/Japonca/Korece -> 2 harf bile olsa kesin yabancı!
-    if (/[\u0400-\u04FF\u0600-\u06FF\u0370-\u03FF\u3040-\u9FFF\uAC00-\uD7AF]/.test(txt)) return true;
-    // Türkçe özel harf varsa Türkçe
+    // Kiril (RU/UK/SR/BG), Arapça/Farsça, Yunanca, İbranice, Gürcüce, Ermenice,
+    // Hintçe, Tayca, Çince/Japonca/Korece -> 2 harf bile olsa kesin yabancı!
+    if (/[\u0400-\u052F\u0530-\u058F\u0590-\u06FF\u0370-\u03FF\u0900-\u0E7F\u10A0-\u10FF\u3040-\u9FFF\uAC00-\uD7AF]/.test(txt)) {
+        return true;
+    }
+    // Türkçe özel harfler varsa Türkçe
     if (/[ğüşıöçĞÜŞİÖÇ]/.test(txt)) return false;
+    // Avrupa aksanlı karakterler (ä, ß, é, è, ñ, ł, ż, ã vb.) -> kesin yabancı
+    if (/[äÄßéèêëàâùûîïñÑłŁżŻźŹćĆśŚńŃãÃõÕáÁéÉíÍóÓúÚ]/.test(txt)) return true;
     var low = txt.toLowerCase();
     for (var i = 0; i < kTrCommon.length; i++) {
         var re = new RegExp("(^|[^a-z])" + kTrCommon[i] + "([^a-z]|$)", "i");
         if (re.test(low)) return false;
     }
-    // Kısa yaygın İngilizce/yabancı kelimeler veya en az 3 harfli Latin kelime
-    if (/^(hi|hey|yo|bro|go|no|yes|ok|pls|plz|gg|ez|wtf|lol|bye|car|run|why)\b/i.test(low)) return true;
+    if (/^(hi|hey|yo|bro|go|no|yes|ok|pls|plz|gg|ez|wtf|lol|bye|car|run|why|who|how|wtf|thx)\b/i.test(low)) return true;
     return /[a-z]{3,}/i.test(txt);
 }
 
-function freeTranslateText(text, targetLang, cb) {
+// 3 katmanlı yüksek isabetli ücretsiz çeviri motoru:
+// 1) translate.googleapis.com (sl=tr veya sl=auto)
+// 2) clients5.google.com/translate_a/t (yedek Google motoru)
+// 3) api.mymemory.translated.net (bağımsız yedek)
+function freeTranslateText(text, targetLang, cb, sourceLang) {
     var tl = targetLang || "tr";
+    var sl = sourceLang || "auto";
     var q = encodeURIComponent(text);
+
     if (FEW1N.httpFetch) {
-        var gUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + tl + "&dt=t&q=" + q;
-        FEW1N.httpFetch(gUrl, "GET", "", {}, function (code, resp, err) {
+        var gUrl1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sl + "&tl=" + tl + "&dt=t&q=" + q;
+        FEW1N.httpFetch(gUrl1, "GET", "", {}, function (code, resp) {
             if (code === 200 && resp) {
                 try {
                     var parsed = JSON.parse(resp);
-                    var srcLang = (parsed && parsed[2]) ? String(parsed[2]).toLowerCase() : "";
-                    if (srcLang === tl) { cb("", srcLang); return; }
+                    var detected = (parsed && parsed[2]) ? String(parsed[2]).toLowerCase() : sl;
+                    if (sl === "auto" && detected === tl.toLowerCase()) { cb("", detected); return; }
                     var segs = parsed && parsed[0];
                     if (segs && segs.length > 0) {
                         var out = "";
@@ -1672,26 +1737,47 @@ function freeTranslateText(text, targetLang, cb) {
                             if (segs[i] && segs[i][0]) out += segs[i][0];
                         }
                         out = out.trim();
-                        if (out.length > 0) { cb(out, srcLang); return; }
+                        if (out.length > 0) { cb(out, detected); return; }
                     }
                 } catch (e) {}
             }
-            // Yedek ücretsiz API: MyMemory (API key gerekmez)
-            var mUrl = "https://api.mymemory.translated.net/get?q=" + q + "&langpair=Autodetect|" + tl;
-            FEW1N.httpFetch(mUrl, "GET", "", {}, function (c2, r2, e2) {
+            // 2. Katman: clients5.google.com
+            var gUrl2 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=" + sl + "&tl=" + tl + "&q=" + q;
+            FEW1N.httpFetch(gUrl2, "GET", "", {}, function (c2, r2) {
                 if (c2 === 200 && r2) {
                     try {
-                        var j2 = JSON.parse(r2);
-                        var tr2 = j2 && j2.responseData && j2.responseData.translatedText;
-                        if (tr2 && tr2.trim().length > 0) { cb(tr2.trim(), "auto"); return; }
+                        var p2 = JSON.parse(r2);
+                        var tr2 = "", det2 = sl;
+                        if (Array.isArray(p2) && p2.length > 0) {
+                            if (typeof p2[0] === "string") {
+                                tr2 = p2[0];
+                            } else if (Array.isArray(p2[0]) && typeof p2[0][0] === "string") {
+                                tr2 = p2[0][0];
+                                if (typeof p2[0][1] === "string") det2 = p2[0][1].toLowerCase();
+                            }
+                        }
+                        tr2 = String(tr2 || "").trim();
+                        if (sl === "auto" && det2 === tl.toLowerCase()) { cb("", det2); return; }
+                        if (tr2.length > 0) { cb(tr2, det2); return; }
                     } catch (e) {}
                 }
-                cb("", "");
+                // 3. Katman: MyMemory
+                var pair = (sl === "auto" ? "Autodetect" : sl) + "|" + tl;
+                var mUrl = "https://api.mymemory.translated.net/get?q=" + q + "&langpair=" + encodeURIComponent(pair);
+                FEW1N.httpFetch(mUrl, "GET", "", {}, function (c3, r3) {
+                    if (c3 === 200 && r3) {
+                        try {
+                            var j3 = JSON.parse(r3);
+                            var tr3 = j3 && j3.responseData && j3.responseData.translatedText;
+                            if (tr3 && tr3.trim().length > 0) { cb(tr3.trim(), sl); return; }
+                        } catch (e) {}
+                    }
+                    cb("", "");
+                });
             });
         });
         return;
     }
-    // Eski dylib (httpFetch yoksa) yedek: aiAsk
     if (FEW1N.aiAsk) {
         var sys = "Translate naturally into " + tl + ". Return ONLY the translation.";
         FEW1N.aiAsk(sys, text, false, function (reply) {
@@ -1703,28 +1789,24 @@ function freeTranslateText(text, targetLang, cb) {
 }
 
 function handleIncomingChatForAutoTr(rawLine) {
-    if (!g_autoTrOn || !rawLine || (!FEW1N.httpFetch && !FEW1N.aiAsk)) return;
+    if ((!g_autoTrOn && !g_autoOutTrOn) || !rawLine || (!FEW1N.httpFetch && !FEW1N.aiAsk)) return;
     var clean = stripHtmlTags(rawLine).trim();
     if (!clean) return;
-    // Kendi çeviri satırlarımızı, sistem mesajlarını ve katıl/ayrıl satırlarını atla
-    if (clean.indexOf("→TR]") !== -1 || clean.indexOf("[TR]") !== -1 ||
+    if (clean.indexOf("→TR]") !== -1 || clean.indexOf("[TR→") !== -1 || clean.indexOf("[TR]") !== -1 ||
         clean.indexOf("[🌍") !== -1 || clean.indexOf("[🛡️") !== -1 ||
         clean.indexOf("[AI") !== -1) return;
     if (/\b(katıldı|ayrıldı|joined|left)\.?$/i.test(clean)) return;
 
-    // Baştaki "- " işaretini temizle ("- PlayerName: Hello" -> "PlayerName: Hello")
     if (clean.indexOf("- ") === 0) clean = clean.substring(2).trim();
     var colon = clean.indexOf(":");
-    if (colon <= 0) return; // Sadece gerçek oyuncu mesajlarını ("İsim: Mesaj") çevir
+    if (colon <= 0) return;
     var sender = clean.substring(0, colon).trim();
     var body = clean.substring(colon + 1).trim();
-    if (!body || !isLikelyForeignMsg(body)) return;
+    if (!body) return;
 
-    // Kendi nickimizden gelen mesajları çevirme
-    try {
-        var myNick = String(FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_NickName", []) || "").trim();
-        if (myNick && sender.toLowerCase() === myNick.toLowerCase()) return;
-    } catch (e) {}
+    var myNick = "";
+    try { myNick = String(FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_NickName", []) || "").trim(); } catch (e) {}
+    var isFromMe = (myNick && sender.toLowerCase() === myNick.toLowerCase());
 
     var seenKey = sender + "|" + body;
     if (g_autoTrSeen[seenKey]) return;
@@ -1732,8 +1814,25 @@ function handleIncomingChatForAutoTr(rawLine) {
     var seenKeys = Object.keys(g_autoTrSeen);
     if (seenKeys.length > 80) delete g_autoTrSeen[seenKeys[0]];
 
+    // A) KENDİ MESAJIM -> Oyun chat kutusundan Türkçe yazdıysam seçili dile çevirip odaya at!
+    if (isFromMe) {
+        if (!g_autoOutTrOn) return;
+        if (g_outTrSentSet[body.toLowerCase()]) return; // Zaten çevrilip gönderilmiş
+        if (body.length < 2) return;
+        var tgt = g_outTrLang || "en";
+        freeTranslateText(body, tgt, function (translated) {
+            if (!translated || translated.toLowerCase() === body.toLowerCase()) return;
+            sendTranslatedRoomMsg(translated);
+            FEW1N.log("🌐 [OTO TR→" + tgt.toUpperCase() + "] " + body + " => " + translated);
+        }, "tr");
+        return;
+    }
+
+    // B) DİĞER OYUNCULAR -> Yabancı dilse direkt chat kutusunda yeşil [DİL→TR] olarak çevir!
+    if (!g_autoTrOn || !isLikelyForeignMsg(body)) return;
+
     var now = Date.now();
-    if (now - g_autoTrLastMs < 400) return;
+    if (now - g_autoTrLastMs < 350) return;
     g_autoTrLastMs = now;
 
     freeTranslateText(body, "tr", function (translated, srcLang) {
@@ -1743,13 +1842,12 @@ function handleIncomingChatForAutoTr(rawLine) {
         g_autoTrLog.unshift(entry);
         if (g_autoTrLog.length > 20) g_autoTrLog.pop();
         FEW1N.log("🌍 [" + tag + "] " + sender + ": " + translated);
-        // Popup açmadan DOĞRUDAN oyun içi sohbet kutusuna yeşil [TR] satırı olarak bas!
-        appendLocalTrLineToChat(tag, sender, translated);
-    });
+        appendLocalTrLineToChat(tag, sender, translated, "#00FFAA");
+    }, "auto");
 }
 
 function pollChatOzaForAutoTr() {
-    if (!g_autoTrOn || !FEW1N.readPtr) return;
+    if ((!g_autoTrOn && !g_autoOutTrOn) || !FEW1N.readPtr) return;
     var cm = getChatMgrForTr();
     if (!cm) { g_autoTrLastOzaLen = -1; return; }
     var oza = "";
@@ -1770,7 +1868,6 @@ function pollChatOzaForAutoTr() {
 
     var lines = full.split("\n");
     if (firstSeen) {
-        // İlk girişte eski geçmişi sadece görüldü işaretle, spam yapma
         for (var k = 0; k < lines.length; k++) {
             var c0 = stripHtmlTags(lines[k]).trim();
             if (c0.indexOf("- ") === 0) c0 = c0.substring(2).trim();
@@ -1781,7 +1878,6 @@ function pollChatOzaForAutoTr() {
         }
         return;
     }
-    // Son 3 satırı kontrol et (yeni gelen yabancı mesajı anında yakala)
     var start = Math.max(0, lines.length - 3);
     for (var i = start; i < lines.length; i++) {
         handleIncomingChatForAutoTr(lines[i]);
@@ -1794,9 +1890,9 @@ if (FEW1N.onChatMessage) {
 
 if (FEW1N.onTick) {
     FEW1N.onTick(function () {
-        if (!g_autoTrOn) return;
+        if (!g_autoTrOn && !g_autoOutTrOn) return;
         g_autoTrPollTick++;
-        if ((g_autoTrPollTick % 4) !== 0) return; // ~1.2sn aralıkla hafif oza kontrolü
+        if ((g_autoTrPollTick % 3) !== 0) return; // ~0.9sn aralıkla hızlı oza kontrolü
         pollChatOzaForAutoTr();
     });
 }
@@ -1806,40 +1902,87 @@ if (_origAddTog || _origAddTogIn) {
         "💬",
         "auto_tr_chat_v2",
         "🌍 Oto Yabancı Chat Çevirici (Chat İçi Canlı → Türkçe)",
-        "Rusça/İngilizce/Arapça vb. mesajları popup açmadan doğrudan chat kutusunda yeşil [TR] olarak çevirir",
+        "16+ dili (RU/EN/AR/DE/FR/ES/UK/ZH...) popup açmadan doğrudan chat kutusunda yeşil [TR] olarak çevirir",
         true,
         function (isOn) {
             g_autoTrOn = !!isOn;
             g_autoTrLastOzaLen = -1;
             syncLiveTickActive();
-            if (g_autoTrOn && !FEW1N.httpFetch && !FEW1N.aiAsk) {
-                FEW1N.alert("⚠️ v128.1+ Gerekli", "Ücretsiz hızlı çeviri için v128.1+ dylib kurulu olmalı.");
-            }
         }
     );
     if (_trCur !== undefined) g_autoTrOn = !!_trCur;
+
+    var _outCur = addTogIn(
+        "💬",
+        "auto_out_tr_chat",
+        "🔄 Oyun Chatinden Türkçe Yazınca Seçili Dilde Otomatik At",
+        "Oyun içi chat kutusuna Türkçe yazdığında seçili dile (EN/RU/AR...) çevirip anında odaya gönderir",
+        false,
+        function (isOn) {
+            g_autoOutTrOn = !!isOn;
+            g_autoTrLastOzaLen = -1;
+            syncLiveTickActive();
+        }
+    );
+    if (_outCur !== undefined) g_autoOutTrOn = !!_outCur;
 }
 
-addBtnIn("💬", "tr_send_foreign", "🌐 Türkçe Yaz → Yabancı Dilde Chat'e Gönder (EN/RU/AR)", "cyan", function () {
+addBtnIn("💬", "tr_pick_out_lang", "🌐 Giden Çeviri Dilini Seç (EN / RU / AR / DE / +12 Dil)", "gold", function () {
     if (!FEW1N.prompt) return;
-    FEW1N.prompt("🌐 Çevir & Chat'e Gönder", "Başına dil kodu yaz: en / ru / ar / de\nÖrnek: ru Merhaba yarışalım mı?", "ru Merhaba yarışalım mı?", "en ", function (txt) {
-        if (!txt || txt.trim().length < 4) return;
-        var sp = txt.trim().indexOf(" ");
-        if (sp < 2 || sp > 3) {
-            FEW1N.alert("⚠️ Format", "Başına 2 harfli dil kodu yaz:\n• en Merhaba\n• ru Selam\n• ar Naber");
+    var curName = kOutLangs[g_outTrLang] || g_outTrLang.toUpperCase();
+    var info =
+        "Şu an seçili dil: " + curName + "\n\n" +
+        "Aşağıdaki kodlardan birini yaz:\n" +
+        "en (İngilizce) | ru (Rusça) | ar (Arapça) | de (Almanca)\n" +
+        "fr (Fransızca) | es (İspanyolca) | it (İtalyanca) | pt (Portekizce)\n" +
+        "uk (Ukraynaca) | pl (Lehçe) | nl (Felemenkçe) | fa (Farsça)\n" +
+        "az (Azerice) | zh-CN (Çince) | ja (Japonca) | ko (Korece)";
+    FEW1N.prompt("🌐 Giden Çeviri Dilini Seç", info, "en / ru / ar / de", g_outTrLang, function (val) {
+        var c = String(val || "").trim();
+        if (!c) return;
+        var norm = (c.toLowerCase() === "zh" || c.toLowerCase() === "zh-cn") ? "zh-CN" : c.toLowerCase();
+        if (!kOutLangs[norm]) {
+            FEW1N.alert("⚠️ Geçersiz Dil Kodu", "Desteklenen kodlar: en, ru, ar, de, fr, es, it, pt, uk, pl, nl, fa, az, zh-CN, ja, ko");
             return;
         }
-        var lang = txt.trim().substring(0, sp).toLowerCase();
-        var msg = txt.trim().substring(sp + 1).trim();
-        freeTranslateText(msg, lang, function (translated) {
-            if (!translated) {
-                FEW1N.alert("⚠️ Çevrilemedi", "Ücretsiz çeviri servisi yanıt vermedi, tekrar dene.");
-                return;
-            }
-            if (FEW1N.sendChat) FEW1N.sendChat(translated);
-            FEW1N.log("🌐 [TR→" + lang.toUpperCase() + "] Gönderildi: " + translated);
-        });
+        g_outTrLang = norm;
+        if (FEW1N.setPref) FEW1N.setPref("out_tr_lang", norm);
+        FEW1N.alert("✅ Dil Seçildi", "Giden çeviri dili artık: " + kOutLangs[norm] + "\n\nTürkçe yazdığın mesajlar bu dilde gönderilecek.");
     });
+});
+
+addBtnIn("💬", "tr_send_foreign", "💬 Türkçe Yaz → Seçili Dilde Chat'e Gönder (Tek Tık)", "cyan", function () {
+    if (!FEW1N.prompt) return;
+    var curName = kOutLangs[g_outTrLang] || g_outTrLang.toUpperCase();
+    FEW1N.prompt(
+        "💬 Türkçe Yaz → " + curName,
+        "Doğrudan Türkçe yaz, seçili dilde (" + curName + ") direkt odaya göndersin.\n(Farklı dil için tek seferlik 'ru:merhaba' yazabilirsin.)",
+        "Örn: kanka yarışalım mı?",
+        "",
+        function (txt) {
+            var raw = String(txt || "").trim();
+            if (!raw) return;
+            var lang = g_outTrLang || "en";
+            var msg = raw;
+            var m = raw.match(/^([a-z]{2}(?:-[a-z]{2})?)\s*[:]\s*([\s\S]+)$/i);
+            if (m) {
+                var ov = (m[1].toLowerCase() === "zh" || m[1].toLowerCase() === "zh-cn") ? "zh-CN" : m[1].toLowerCase();
+                if (kOutLangs[ov]) {
+                    lang = ov;
+                    msg = m[2].trim();
+                }
+            }
+            if (!msg) return;
+            freeTranslateText(msg, lang, function (translated) {
+                if (!translated) {
+                    FEW1N.alert("⚠️ Çevrilemedi", "Çeviri servisi yanıt vermedi, tekrar dene.");
+                    return;
+                }
+                sendTranslatedRoomMsg(translated);
+                FEW1N.log("🌐 [TR→" + lang.toUpperCase() + "] " + msg + " => " + translated);
+            }, "tr");
+        }
+    );
 });
 
 addBtnIn("💬", "auto_tr_history", "📋 Son Çeviriler (Yabancı -> Türkçe Geçmişi)", "white", function () {
