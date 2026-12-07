@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.31 — 🇷🇺⇄🇹🇷 İSABETLİ RUSÇA / TÜRKÇE ARGO & OYUN ÇEVİRİSİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.32 — 🔑 DEEPL FREE API + 🇷🇺⇄🇹🇷 İSABETLİ ÇEVİRİ
 // ============================================================================
 
-FEW1N.setMeta("6.31", "🇷🇺⇄🇹🇷 Çift Yönlü Yüksek İsabetli Rusça/Türkçe Oyun & Argo Çevirisi (Sadece Çeviri Gönder)");
+FEW1N.setMeta("6.32", "🔑 DeepL Free API Desteği (500K/Ay) + 🇷🇺⇄🇹🇷 Çift Yönlü Yüksek İsabetli Çeviri");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -25,6 +25,7 @@ var g_autoOutTrOn     = false;
 var g_outTrSentSet    = {};
 var g_chatInpWasFocused = false;
 var g_chatInpDraft      = "";
+var g_deepLKey          = "";
 var g_keepRoomTopOn  = false;
 var g_chromeOn       = false;
 var g_darkGlassOn    = false;
@@ -1829,7 +1830,56 @@ function normalizeTrForTranslate(txt) {
     return s;
 }
 
-// 3 katmanlı yüksek isabetli ücretsiz çeviri motoru:
+// 🔑 DeepL Free (:fx) / Pro API (Varsa 1. sırada çalışır, yoksa/hata verirse Google'a düşer)
+(function loadSavedDeepLKey() {
+    if (!FEW1N.getPref) return;
+    g_deepLKey = String(FEW1N.getPref("deepl_api_key", "") || "").trim();
+})();
+
+var kDeepLTargets = {
+    "en": "EN-US", "ru": "RU", "tr": "TR", "ar": "AR", "de": "DE", "fr": "FR",
+    "es": "ES", "it": "IT", "pt": "PT-BR", "uk": "UK", "pl": "PL", "nl": "NL",
+    "zh-cn": "ZH-HANS", "zh": "ZH-HANS", "ja": "JA", "ko": "KO"
+};
+
+function tryDeepLTranslate(prep, sl, tl, onDone, onFail) {
+    if (!g_deepLKey || !FEW1N.httpFetch) { onFail(); return; }
+    var tgtCode = kDeepLTargets[String(tl || "").toLowerCase()];
+    if (!tgtCode) { onFail(); return; } // DeepL desteklemiyorsa (ör. fa/az) Google'a düş
+
+    var isFree = /:fx$/i.test(g_deepLKey);
+    var url = isFree ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate";
+    var bodyObj = { text: [prep], target_lang: tgtCode };
+    if (sl && sl !== "auto") {
+        var sc = String(sl).toUpperCase().split("-")[0];
+        if (sc.length === 2) bodyObj.source_lang = sc;
+    }
+    var headers = {
+        "Authorization": "DeepL-Auth-Key " + g_deepLKey,
+        "Content-Type": "application/json"
+    };
+    FEW1N.httpFetch(url, "POST", JSON.stringify(bodyObj), headers, function (code, resp) {
+        if (code === 200 && resp) {
+            try {
+                var j = JSON.parse(resp);
+                var tr = j && j.translations && j.translations[0];
+                if (tr && tr.text) {
+                    var det = String(tr.detected_source_language || sl || "auto").toLowerCase();
+                    if (sl === "auto" && det === String(tl).toLowerCase().split("-")[0]) {
+                        onDone("", det);
+                        return;
+                    }
+                    onDone(String(tr.text).trim(), det);
+                    return;
+                }
+            } catch (e) {}
+        }
+        onFail(code);
+    });
+}
+
+// 4 katmanlı yüksek isabetli ücretsiz çeviri motoru:
+// 0) DeepL Free API (Key giriliyse 1. sırada — en doğal 🇷🇺⇄🇹🇷 çeviri)
 // 1) translate.googleapis.com (sl=tr / sl=ru / sl=auto)
 // 2) clients5.google.com/translate_a/t (yedek Google motoru)
 // 3) api.mymemory.translated.net (bağımsız yedek)
@@ -1863,7 +1913,17 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
 
     var q = encodeURIComponent(prep);
 
-    if (FEW1N.httpFetch) {
+    var runGoogleFallback = function () {
+        if (!FEW1N.httpFetch) {
+            if (FEW1N.aiAsk) {
+                FEW1N.aiAsk("Translate naturally into " + tl + ". Return ONLY the translation.", prep, false, function (reply) {
+                    cb(reply ? reply.trim() : "", "ai");
+                });
+            } else {
+                cb("", "");
+            }
+            return;
+        }
         var gUrl1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sl + "&tl=" + tl + "&dt=t&q=" + q;
         FEW1N.httpFetch(gUrl1, "GET", "", {}, function (code, resp) {
             if (code === 200 && resp) {
@@ -1917,15 +1977,12 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
                 });
             });
         });
-        return;
-    }
-    if (FEW1N.aiAsk) {
-        var sys = "Translate naturally into " + tl + ". Return ONLY the translation.";
-        FEW1N.aiAsk(sys, text, false, function (reply) {
-            cb(reply ? reply.trim() : "", "ai");
-        });
+    };
+
+    if (g_deepLKey) {
+        tryDeepLTranslate(prep, sl, tl, cb, runGoogleFallback);
     } else {
-        cb("", "");
+        runGoogleFallback();
     }
 }
 
@@ -2190,6 +2247,43 @@ addBtnIn("💬", "tr_pick_out_lang", "🌐 Giden Çeviri Dilini Seç (EN / RU / 
         syncLiveTickActive();
         if (FEW1N.setPref) FEW1N.setPref("out_tr_lang", norm);
         FEW1N.alert("✅ Dil Seçildi & Aktif!", "Giden çeviri dili: " + kOutLangs[norm] + "\n\nOyun chat kutusuna Türkçe yazıp gönderdiğinde otomatik bu dilde odaya atılacak!");
+    });
+});
+
+addBtnIn("💬", "tr_set_deepl_key", "🔑 DeepL Free API Key Gir (500K Karakter Bedava)", "green", function () {
+    if (!FEW1N.prompt) return;
+    var st = g_deepLKey
+        ? ("✅ Aktif (" + (/:fx$/i.test(g_deepLKey) ? "Free :fx" : "Pro") + " · ..." + g_deepLKey.slice(-6) + ")")
+        : "Kapalı (Google + Argo motoru kullanılıyor)";
+    var info =
+        "Durum: " + st + "\n\n" +
+        "deepl.com/pro-api (Free plan — ayda 500.000 karakter ücretsiz) üzerinden aldığın ':fx' ile biten anahtarı yapıştır.\n" +
+        "(Kaldırmak için SIL yaz)";
+    FEW1N.prompt("🔑 DeepL Free API Key", info, "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx", g_deepLKey, function (val) {
+        var k = String(val || "").trim();
+        if (!k || k.toUpperCase() === "SIL") {
+            g_deepLKey = "";
+            if (FEW1N.setPref) FEW1N.setPref("deepl_api_key", "");
+            FEW1N.alert("🔑 DeepL Kapatıldı", "Anahtar silindi; ücretsiz Google + Argo çeviri motoru devrede.");
+            return;
+        }
+        g_deepLKey = k;
+        if (FEW1N.setPref) FEW1N.setPref("deepl_api_key", k);
+
+        // Anında canlı bağlantı testi yap (RU -> TR)
+        tryDeepLTranslate("Привет, погнали на гонку!", "ru", "tr", function (trOut) {
+            FEW1N.alert(
+                "✅ DeepL Aktif & Test Başarılı!",
+                "Motor: DeepL " + (/:fx$/i.test(k) ? "Free API" : "Pro API") +
+                "\nCanlı Test (RU→TR):\n'Привет, погнали на гонку!'\n→ '" + trOut + "'"
+            );
+        }, function (errCode) {
+            FEW1N.alert(
+                "⚠️ DeepL Anahtarı Yanıt Vermedi (HTTP " + (errCode || 0) + ")",
+                "Anahtar kaydedildi ama test başarısız oldu (403=hatalı key, 456=kota dolu).\n" +
+                "Çeviriler şimdilik otomatik Google + Argo motorundan devam edecek."
+            );
+        });
     });
 });
 
