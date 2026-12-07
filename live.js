@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.28 — 🌍 GELİŞMİŞ ÇİFT YÖNLÜ CHAT ÇEVİRİCİ (16 DİL)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.29 — 🌍 CHAT ÇEVİRİCİ NICK EŞLEŞME & OTO GÖNDER FIX
 // ============================================================================
 
-FEW1N.setMeta("6.28", "🌍 Gelen Yabancı -> TR (16+ Dil, 3 Katmanlı Motor) + 🌐 Türkçe Yaz -> Seçili Dilde Otomatik Gönder");
+FEW1N.setMeta("6.29", "🌍 Oyun Chatinden Türkçe Yazınca Seçili Dilde Otomatik Gönder (Nick/Tag Fix + 16 Dil)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1788,27 +1788,76 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
     }
 }
 
+function cleanChatLineForTr(rawLine) {
+    var s = String(rawLine || "");
+    // Önce <noparse> / </noparse> kabuğunu soy, sonra kalan rich-text etiketlerini temizle
+    s = s.replace(/<\/?noparse>/gi, "");
+    s = s.replace(/<[^>]*>/g, "");
+    s = s.replace(/\r/g, "").trim();
+    if (s.indexOf("- ") === 0) s = s.substring(2).trim();
+    return s;
+}
+
+function getMyChatNickCandidates() {
+    var out = [];
+    var raw = "";
+    try { raw = String(FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_NickName", []) || "").trim(); } catch (e) {}
+    if (!raw) {
+        try {
+            var lp = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_LocalPlayer", []);
+            if (lp && String(lp).indexOf("@0x") === 0) {
+                raw = String(FEW1N.invoke(lp, "Photon.Realtime", "Player", "get_NickName", []) || "").trim();
+            }
+        } catch (e) {}
+    }
+    if (!raw) return out;
+    var c1 = cleanChatLineForTr(raw).toLowerCase();
+    if (c1) out.push(c1);
+    var cRaw = raw.toLowerCase();
+    if (cRaw && out.indexOf(cRaw) === -1) out.push(cRaw);
+    try {
+        var klw = String(FEW1N.invoke("", "", "ChatManager", "klw", [raw, 14]) || "");
+        var c2 = cleanChatLineForTr(klw).toLowerCase();
+        if (c2 && out.indexOf(c2) === -1) out.push(c2);
+    } catch (e) {}
+    if (c1.length > 14) {
+        var c14 = c1.substring(0, 14).trim();
+        if (c14 && out.indexOf(c14) === -1) out.push(c14);
+    }
+    return out;
+}
+
+function isMyChatSender(senderClean) {
+    var s = String(senderClean || "").trim().toLowerCase();
+    if (!s) return false;
+    var cands = getMyChatNickCandidates();
+    for (var i = 0; i < cands.length; i++) {
+        var c = cands[i];
+        if (!c) continue;
+        if (s === c) return true;
+        if (s.length >= 4 && c.length >= 4 && (c.indexOf(s) === 0 || s.indexOf(c) === 0)) return true;
+    }
+    return false;
+}
+
 function handleIncomingChatForAutoTr(rawLine) {
     if ((!g_autoTrOn && !g_autoOutTrOn) || !rawLine || (!FEW1N.httpFetch && !FEW1N.aiAsk)) return;
-    var clean = stripHtmlTags(rawLine).trim();
+    var clean = cleanChatLineForTr(rawLine);
     if (!clean) return;
     if (clean.indexOf("→TR]") !== -1 || clean.indexOf("[TR→") !== -1 || clean.indexOf("[TR]") !== -1 ||
         clean.indexOf("[🌍") !== -1 || clean.indexOf("[🛡️") !== -1 ||
         clean.indexOf("[AI") !== -1) return;
     if (/\b(katıldı|ayrıldı|joined|left)\.?$/i.test(clean)) return;
 
-    if (clean.indexOf("- ") === 0) clean = clean.substring(2).trim();
     var colon = clean.indexOf(":");
     if (colon <= 0) return;
     var sender = clean.substring(0, colon).trim();
     var body = clean.substring(colon + 1).trim();
     if (!body) return;
 
-    var myNick = "";
-    try { myNick = String(FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_NickName", []) || "").trim(); } catch (e) {}
-    var isFromMe = (myNick && sender.toLowerCase() === myNick.toLowerCase());
+    var isFromMe = isMyChatSender(sender);
 
-    var seenKey = sender + "|" + body;
+    var seenKey = sender.toLowerCase() + "|" + body;
     if (g_autoTrSeen[seenKey]) return;
     g_autoTrSeen[seenKey] = true;
     var seenKeys = Object.keys(g_autoTrSeen);
@@ -1869,16 +1918,15 @@ function pollChatOzaForAutoTr() {
     var lines = full.split("\n");
     if (firstSeen) {
         for (var k = 0; k < lines.length; k++) {
-            var c0 = stripHtmlTags(lines[k]).trim();
-            if (c0.indexOf("- ") === 0) c0 = c0.substring(2).trim();
+            var c0 = cleanChatLineForTr(lines[k]);
             var col0 = c0.indexOf(":");
             if (col0 > 0) {
-                g_autoTrSeen[c0.substring(0, col0).trim() + "|" + c0.substring(col0 + 1).trim()] = true;
+                g_autoTrSeen[c0.substring(0, col0).trim().toLowerCase() + "|" + c0.substring(col0 + 1).trim()] = true;
             }
         }
         return;
     }
-    var start = Math.max(0, lines.length - 3);
+    var start = Math.max(0, lines.length - 4);
     for (var i = start; i < lines.length; i++) {
         handleIncomingChatForAutoTr(lines[i]);
     }
@@ -1892,7 +1940,7 @@ if (FEW1N.onTick) {
     FEW1N.onTick(function () {
         if (!g_autoTrOn && !g_autoOutTrOn) return;
         g_autoTrPollTick++;
-        if ((g_autoTrPollTick % 3) !== 0) return; // ~0.9sn aralıkla hızlı oza kontrolü
+        if ((g_autoTrPollTick % 2) !== 0) return; // ~0.6sn aralıkla hızlı oza kontrolü
         pollChatOzaForAutoTr();
     });
 }
@@ -1946,8 +1994,11 @@ addBtnIn("💬", "tr_pick_out_lang", "🌐 Giden Çeviri Dilini Seç (EN / RU / 
             return;
         }
         g_outTrLang = norm;
+        g_autoOutTrOn = true; // Dil seçilince oyun chatinden otomatik çeviri de hemen aktif olsun!
+        g_autoTrLastOzaLen = -1;
+        syncLiveTickActive();
         if (FEW1N.setPref) FEW1N.setPref("out_tr_lang", norm);
-        FEW1N.alert("✅ Dil Seçildi", "Giden çeviri dili artık: " + kOutLangs[norm] + "\n\nTürkçe yazdığın mesajlar bu dilde gönderilecek.");
+        FEW1N.alert("✅ Dil Seçildi & Aktif!", "Giden çeviri dili: " + kOutLangs[norm] + "\n\nOyun chat kutusuna Türkçe yazıp gönderdiğinde otomatik bu dilde odaya atılacak!");
     });
 });
 
