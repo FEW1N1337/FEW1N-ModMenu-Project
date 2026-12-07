@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.35 — 🏆 EKSİKSİZ PRO CHAT ÇEVİRİ MOTORU (DEEPL + GOOGLE)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.36 — 🏛️ GENİŞ & ÇOK SATIRLI ODA KURUCU + PRO ÇEVİRİ
 // ============================================================================
 
-FEW1N.setMeta("6.35", "🏆 DeepL Context + Önbellek + Uzatmalı Harf Düzeltici + Akıllı Kazakça/Kırgızca Yedek + Sıfır Kayıp");
+FEW1N.setMeta("6.36", "🏛️ Geniş & Çok Satırlı Oda Kurucu (Herkeste Görünür) + DeepL/Google Pro Çeviri");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1157,6 +1157,117 @@ addBtnIn("ODA", "turbo_room_name", "✏️ Oda İsmini Ayarla (OTA)", "cyan", fu
         if (!txt || txt.length === 0) return;
         if (FEW1N.setPref) FEW1N.setPref("turbo_room_name", txt);
         FEW1N.alert("✅ Oda İsmi Kaydedildi", "Yeni Oda İsmi:\n" + txt);
+    });
+});
+
+// 🏛️ GENİŞ & ÇOK SATIRLI ÖZEL ODA KURUCU (v6.36 — Modsuz Telefonlarda da Görünür)
+function toFullwidthText(s) {
+    var src = String(s || "");
+    var out = "";
+    for (var i = 0; i < src.length; i++) {
+        var c = src.charCodeAt(i);
+        if (c === 32) {
+            out += "\u3000"; // Geniş ideografik boşluk
+        } else if (c >= 33 && c <= 126) {
+            out += String.fromCharCode(c + 0xFEE0);
+        } else {
+            out += src.charAt(i);
+        }
+    }
+    return out;
+}
+
+function buildStyledRoomName(mode, rawTxt) {
+    var t = String(rawTxt || "").trim();
+    if (!t) t = "FEW1N";
+    if (mode === 1) {
+        return "═══【★ " + toFullwidthText(t) + " ★】═══";
+    }
+    if (mode === 2) {
+        return "《══════\u3000" + toFullwidthText(t) + "\u3000══════》";
+    }
+    if (mode === 3) {
+        var p2 = t.split("|");
+        var l1 = (p2[0] || "FEW1N").trim();
+        var l2 = (p2[1] || "GEL YARIŞALIM").trim();
+        return "★ " + toFullwidthText(l1) + " ★\n═══ " + l2 + " ═══";
+    }
+    if (mode === 4) {
+        var p3 = t.split("|");
+        var a1 = (p3[0] || "═══ ★ ═══").trim();
+        var a2 = (p3[1] || "FEW1N").trim();
+        var a3 = (p3[2] || "═══ ★ ═══").trim();
+        return a1 + "\n" + toFullwidthText(a2) + "\n" + a3;
+    }
+    // mode 5: Serbest çok satırlı ('|' -> yeni satır)
+    return t.replace(/\s*\|\s*/g, "\n");
+}
+
+function createStyledRoomNow(displayName) {
+    if (FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", [])) {
+        FEW1N.alert("⚠️ Önce Odadan Çık", "Yeni özel oda kurmak için önce mevcut odadan çıkıp Online Lobi / Oda Listesi ekranına gel.");
+        return;
+    }
+    var tp = FEW1N.invoke("", "System", "Type", "GetType", ["Photon.Realtime.RoomOptions, PhotonRealtime"]);
+    if (!tp || String(tp).indexOf("@0x") !== 0) {
+        tp = FEW1N.invoke("", "System", "Type", "GetType", ["Photon.Realtime.RoomOptions"]);
+    }
+    var opts = null;
+    if (tp && String(tp).indexOf("@0x") === 0) {
+        opts = FEW1N.invoke("", "System", "Activator", "CreateInstance", [tp]);
+        if (opts && String(opts).indexOf("@0x") === 0) {
+            FEW1N.invoke(opts, "Photon.Realtime", "RoomOptions", "set_IsVisible", [true]);
+            FEW1N.invoke(opts, "Photon.Realtime", "RoomOptions", "set_IsOpen", [true]);
+            FEW1N.invoke(opts, "Photon.Realtime", "RoomOptions", "set_PublishUserId", [true]);
+            if (FEW1N.writeInt) {
+                FEW1N.writeInt(opts, 0x14, 31); // MaxPlayers = 31
+                FEW1N.writeInt(opts, 0x1C, 0);  // EmptyRoomTtl = 0 (normal oda)
+            }
+        }
+    }
+    var seed = (Date.now() & 0xFFFF) ^ (++g_turboRoomSeq);
+    var uniq = "";
+    for (var i = 0; i < 4; i++) {
+        uniq += kTurboZw[(seed >> (i * 2)) & 3];
+    }
+    var finalName = String(displayName) + uniq;
+    var ok = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "CreateRoom", [finalName, opts, null, null]);
+    if (ok) {
+        FEW1N.log("🏛️ Özel oda kuruluyor: " + displayName.replace(/\n/g, " / "));
+        FEW1N.alert("🏛️ Özel Oda Kuruluyor!", "Oda adı:\n" + displayName + "\n\nBirkaç saniye içinde otomatik odaya gireceksin (31 kişilik).");
+    } else {
+        FEW1N.alert("❌ Oda Kurulamadı", "Photon bağlantısı hazır değil.\nOnline Lobi / Oda Listesi ekranında olduğundan emin olup tekrar dene.");
+    }
+}
+
+addBtnIn("ODA", "ota_styled_room_create", "🏛️ Geniş / Çok Satırlı Özel Oda Kur", "gold", function () {
+    var msg = "Stil numarasını seç (modsuz telefonlarda da görünür):\n\n" +
+              "1 = 📐 Geniş Çerçeveli (═══【★ ＦＥＷ１Ｎ ★】═══)\n" +
+              "2 = 📏 Çok Geniş Uzun Satır (《════　ＦＥＷ１Ｎ　════》)\n" +
+              "3 = 📚 2 Satırlı Büyük Oda (Üst | Alt)\n" +
+              "4 = 📚 3 Satırlı Dev Oda (Üst | Orta | Alt)\n" +
+              "5 = ✏️ Serbest Çok Satırlı (| koyduğun yer alt satıra iner)";
+    FEW1N.prompt("🏛️ Özel Oda Stili Seç", msg, "1-5", "1", function (pick) {
+        var mode = parseInt(String(pick || "").trim(), 10);
+        if (isNaN(mode) || mode < 1 || mode > 5) {
+            FEW1N.alert("⚠️ Geçersiz Seçim", "Lütfen 1 ile 5 arasında bir sayı gir.");
+            return;
+        }
+        var defTxt = FEW1N.getPref ? FEW1N.getPref("styled_room_txt_" + mode, "") : "";
+        if (!defTxt) {
+            if (mode === 1 || mode === 2) defTxt = "FEW1N";
+            else if (mode === 3) defTxt = "FEW1N VIP | GEL YARIŞALIM";
+            else if (mode === 4) defTxt = "═══ ★ ═══ | FEW1N | ═══ ★ ═══";
+            else defTxt = "★ FEW1N ★ | DRIFT & RACE | 31 KİŞİLİK";
+        }
+        var hint = (mode >= 3) ? "Alt satıra geçmek için aralarına | koy:" : "Oda metnini yaz (otomatik geniş harfe çevrilir):";
+        FEW1N.prompt("✏️ Özel Oda Yazısı", hint, defTxt, defTxt, function (txt) {
+            var clean = String(txt || "").trim();
+            if (!clean) return;
+            if (FEW1N.setPref) FEW1N.setPref("styled_room_txt_" + mode, clean);
+            var styled = buildStyledRoomName(mode, clean);
+            createStyledRoomNow(styled);
+        });
     });
 });
 
