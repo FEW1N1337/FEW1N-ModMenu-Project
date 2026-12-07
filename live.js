@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.34 — 🧪 DEEPL KEY & KOTA KONTROL EKRANI
+// FEW1N LIVE OTA SCRIPT (live.js) v6.35 — 🏆 EKSİKSİZ PRO CHAT ÇEVİRİ MOTORU (DEEPL + GOOGLE)
 // ============================================================================
 
-FEW1N.setMeta("6.34", "🧪 DeepL Key/Kota Canlı Kontrol Ekranı + 🌍 DeepL & Kazakça/Kırgızca Akıllı Çeviri");
+FEW1N.setMeta("6.35", "🏆 DeepL Context + Önbellek + Uzatmalı Harf Düzeltici + Akıllı Kazakça/Kırgızca Yedek + Sıfır Kayıp");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -26,6 +26,8 @@ var g_outTrSentSet    = {};
 var g_chatInpWasFocused = false;
 var g_chatInpDraft      = "";
 var g_deepLKey          = "";
+var g_trCache           = {};
+var g_trInFlight        = 0;
 var g_keepRoomTopOn  = false;
 var g_chromeOn       = false;
 var g_darkGlassOn    = false;
@@ -1663,7 +1665,9 @@ function appendLocalTrLineToChat(tag, sender, translated, hexCol) {
     var cm = getChatMgrForTr();
     if (!cm) return false;
     var col = hexCol || "#00FFAA";
-    var line = "<color=" + col + ">[" + tag + "] " + sender + ": " + translated + "</color>";
+    var safeSender = String(sender || "").replace(/[<>]/g, "");
+    var safeTr = String(translated || "").replace(/[<>]/g, "");
+    var line = "<color=" + col + ">[" + tag + "] " + safeSender + ": " + safeTr + "</color>";
     try {
         FEW1N.invoke(cm, "", "ChatManager", "fzk", [line]);
         return true;
@@ -1672,7 +1676,7 @@ function appendLocalTrLineToChat(tag, sender, translated, hexCol) {
 }
 
 function sendTranslatedRoomMsg(msg) {
-    var m = String(msg || "").trim();
+    var m = decodeHtmlEntities(String(msg || "")).replace(/[<>]/g, "").trim();
     if (!m) return false;
     if (m.length > 118) m = m.substring(0, 118);
 
@@ -1842,14 +1846,106 @@ var kDeepLTargets = {
     "zh-cn": "ZH-HANS", "zh": "ZH-HANS", "ja": "JA", "ko": "KO"
 };
 
+function decodeHtmlEntities(s) {
+    return String(s || "")
+        .replace(/&quot;/g, "\"")
+        .replace(/&#39;|&apos;|&#x27;/gi, "'")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&nbsp;/g, " ");
+}
+
+function collapseElongatedChars(s) {
+    // 3+ tekrarlı uzatılmış sohbet harflerini tek harfe indir (sayılara dokunma: 1000 vb.)
+    return String(s || "").replace(/([^\d\s])\1{2,}/g, "$1");
+}
+
+var kCyrLatMap = {
+    "а":"a","б":"b","в":"v","г":"g","ғ":"g","д":"d","е":"e","ё":"e","ж":"j","з":"z",
+    "и":"i","й":"y","к":"k","қ":"k","л":"l","м":"m","н":"n","ң":"n","о":"o","ө":"o",
+    "п":"p","р":"r","с":"s","т":"t","у":"u","ұ":"u","ү":"u","ф":"f","х":"h","һ":"h",
+    "ц":"c","ч":"c","ш":"s","щ":"s","ъ":"","ы":"y","ь":"","э":"e","ю":"u","я":"a",
+    "ә":"a","і":"i","ї":"i","є":"e","ґ":"g"
+};
+
+function normLatinForCmp(s) {
+    return String(s || "").toLowerCase()
+        .replace(/zh|dzh/g, "j")
+        .replace(/sh|sch|ş/g, "s")
+        .replace(/ch|ç/g, "c")
+        .replace(/kh/g, "h")
+        .replace(/ya|ia/g, "a")
+        .replace(/yu|iu/g, "u")
+        .replace(/ye|yo/g, "e")
+        .replace(/ğ/g, "g").replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u")
+        .replace(/[^a-z0-9]/g, "")
+        .replace(/(.)\1+/g, "$1");
+}
+
+function cyrToLatinApprox(s) {
+    var low = String(s || "").toLowerCase();
+    var out = "";
+    for (var i = 0; i < low.length; i++) {
+        var ch = low.charAt(i);
+        out += (kCyrLatMap[ch] !== undefined) ? kCyrLatMap[ch] : ch;
+    }
+    return normLatinForCmp(out);
+}
+
+function bigramDice(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    if (a.length < 2 || b.length < 2) return 0;
+    var map = {};
+    for (var i = 0; i < a.length - 1; i++) {
+        var bg = a.substring(i, i + 2);
+        map[bg] = (map[bg] || 0) + 1;
+    }
+    var inter = 0;
+    for (var j = 0; j < b.length - 1; j++) {
+        var bg2 = b.substring(j, j + 2);
+        if (map[bg2] && map[bg2] > 0) {
+            inter++;
+            map[bg2]--;
+        }
+    }
+    return (2.0 * inter) / ((a.length - 1) + (b.length - 1));
+}
+
+// DeepL desteklemediği bir dilde (Kazakça/Kırgızca/Moğolca/Özbekçe vb.) çeviri yapamayıp
+// sadece Latin harflerine transliterasyon yaptıysa tespit eder ve Google'a (sl=auto) düşürür!
+function isWeakDeepLResult(orig, out, tl) {
+    var o = String(orig || "").trim();
+    var t = String(out || "").trim();
+    if (!t) return true;
+    if (o.toLowerCase() === t.toLowerCase()) return true;
+    var tlBase = String(tl || "").toLowerCase().split("-")[0];
+    if (tlBase === "tr" && /[\u0400-\u04FF]/.test(o)) {
+        // Çıktıda hâlâ Kiril harfi kalmışsa çevirememiştir
+        if (/[\u0400-\u04FF]/.test(t)) return true;
+        var latOrig = cyrToLatinApprox(o);
+        var latOut = normLatinForCmp(t);
+        if (latOrig.length >= 4 && latOut.length >= 4) {
+            var sim = bigramDice(latOrig, latOut);
+            if (sim >= 0.62) return true;
+        }
+    }
+    return false;
+}
+
 function tryDeepLTranslate(prep, sl, tl, onDone, onFail) {
-    if (!g_deepLKey || !FEW1N.httpFetch) { onFail(); return; }
+    if (!g_deepLKey || !FEW1N.httpFetch) { onFail(0, false); return; }
     var tgtCode = kDeepLTargets[String(tl || "").toLowerCase()];
-    if (!tgtCode) { onFail(); return; } // DeepL desteklemiyorsa (ör. fa/az) Google'a düş
+    if (!tgtCode) { onFail(0, false); return; } // DeepL desteklemiyorsa (ör. fa/az) Google'a düş
 
     var isFree = /:fx$/i.test(g_deepLKey);
     var url = isFree ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate";
-    var bodyObj = { text: [prep], target_lang: tgtCode };
+    var bodyObj = {
+        text: [prep],
+        target_lang: tgtCode,
+        context: "Online multiplayer car racing game chat. Keep translation short, natural, and informal."
+    };
     if (sl && sl !== "auto") {
         var sc = String(sl).toUpperCase().split("-")[0];
         if (sc.length === 2) bodyObj.source_lang = sc;
@@ -1869,12 +1965,18 @@ function tryDeepLTranslate(prep, sl, tl, onDone, onFail) {
                         onDone("", det);
                         return;
                     }
-                    onDone(String(tr.text).trim(), det);
+                    var cleaned = decodeHtmlEntities(String(tr.text)).trim();
+                    // DeepL çeviremeyip sadece transliterasyon yaptıysa Google (sl=auto) motoruna düş!
+                    if (isWeakDeepLResult(prep, cleaned, tl)) {
+                        onFail(0, true);
+                        return;
+                    }
+                    onDone(cleaned, det);
                     return;
                 }
             } catch (e) {}
         }
-        onFail(code);
+        onFail(code, false);
     });
 }
 
@@ -1902,14 +2004,14 @@ function isLikelyTurkicCyrillic(txt) {
 }
 
 // 4 katmanlı yüksek isabetli ücretsiz çeviri motoru:
-// 0) DeepL Free API (Rusça/İngilizce/Çince/Arapça/Avrupa dilleri — Key giriliyse 1. sırada)
+// 0) DeepL Free API (context destekli + zayıf sonuç/transliterasyon kontrolü)
 // 1) translate.googleapis.com (Kazakça/Kırgızca/Özbekçe + DeepL yedek)
 // 2) clients5.google.com/translate_a/t (yedek Google motoru)
 // 3) api.mymemory.translated.net (bağımsız yedek)
 function freeTranslateText(text, targetLang, cb, sourceLang) {
     var tl = targetLang || "tr";
     var sl = sourceLang || "auto";
-    var prep = String(text || "").trim();
+    var prep = collapseElongatedChars(String(text || "").trim());
     if (!prep) { cb("", sl); return; }
 
     var hasCyrillic = /[\u0400-\u04FF]/.test(prep);
@@ -1936,27 +2038,55 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
         prep = normalizeTrForTranslate(prep);
     }
 
+    // 3) Bellek önbelleği (0 ms, 0 kota — tekrar gelen/giden mesajlar anında döner)
+    var cacheKey = (isTurkicCyr ? "auto" : sl) + "|" + tl + "|" + prep.toLowerCase();
+    var cached = g_trCache[cacheKey];
+    if (cached) {
+        cb(cached.t, cached.l);
+        return;
+    }
+
+    // Eşzamanlı istek sınırı (ağ taşmasını önler, hiçbir mesajı 350ms cooldown ile düşürmez)
+    if (g_trInFlight >= 5) {
+        cb("", sl);
+        return;
+    }
+    g_trInFlight++;
+    var finished = false;
+    var finishTr = function (outText, detLang) {
+        if (finished) return;
+        finished = true;
+        if (g_trInFlight > 0) g_trInFlight--;
+        var cleanOut = decodeHtmlEntities(String(outText || "")).trim();
+        if (cleanOut.length > 0) {
+            g_trCache[cacheKey] = { t: cleanOut, l: detLang || sl };
+            var ck = Object.keys(g_trCache);
+            if (ck.length > 150) delete g_trCache[ck[0]];
+        }
+        cb(cleanOut, detLang || sl);
+    };
+
     var q = encodeURIComponent(prep);
 
-    var runGoogleFallback = function () {
+    var runGoogleFallback = function (errCode, forceAutoSl) {
         if (!FEW1N.httpFetch) {
             if (FEW1N.aiAsk) {
                 FEW1N.aiAsk("Translate naturally into " + tl + ". Return ONLY the translation.", prep, false, function (reply) {
-                    cb(reply ? reply.trim() : "", "ai");
+                    finishTr(reply ? reply.trim() : "", "ai");
                 });
             } else {
-                cb("", "");
+                finishTr("", "");
             }
             return;
         }
-        var gSl = isTurkicCyr ? "auto" : sl;
+        var gSl = (isTurkicCyr || forceAutoSl) ? "auto" : sl;
         var gUrl1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + gSl + "&tl=" + tl + "&dt=t&q=" + q;
         FEW1N.httpFetch(gUrl1, "GET", "", {}, function (code, resp) {
             if (code === 200 && resp) {
                 try {
                     var parsed = JSON.parse(resp);
                     var detected = (parsed && parsed[2]) ? String(parsed[2]).toLowerCase() : gSl;
-                    if (gSl === "auto" && detected === tl.toLowerCase()) { cb("", detected); return; }
+                    if (gSl === "auto" && detected === tl.toLowerCase()) { finishTr("", detected); return; }
                     var segs = parsed && parsed[0];
                     if (segs && segs.length > 0) {
                         var out = "";
@@ -1964,7 +2094,7 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
                             if (segs[i] && segs[i][0]) out += segs[i][0];
                         }
                         out = out.trim();
-                        if (out.length > 0) { cb(out, detected); return; }
+                        if (out.length > 0) { finishTr(out, detected); return; }
                     }
                 } catch (e) {}
             }
@@ -1984,8 +2114,8 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
                             }
                         }
                         tr2 = String(tr2 || "").trim();
-                        if (gSl === "auto" && det2 === tl.toLowerCase()) { cb("", det2); return; }
-                        if (tr2.length > 0) { cb(tr2, det2); return; }
+                        if (gSl === "auto" && det2 === tl.toLowerCase()) { finishTr("", det2); return; }
+                        if (tr2.length > 0) { finishTr(tr2, det2); return; }
                     } catch (e) {}
                 }
                 // 3. Katman: MyMemory
@@ -1996,19 +2126,19 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
                         try {
                             var j3 = JSON.parse(r3);
                             var tr3 = j3 && j3.responseData && j3.responseData.translatedText;
-                            if (tr3 && tr3.trim().length > 0) { cb(tr3.trim(), gSl); return; }
+                            if (tr3 && tr3.trim().length > 0) { finishTr(tr3.trim(), gSl); return; }
                         } catch (e) {}
                     }
-                    cb("", "");
+                    finishTr("", "");
                 });
             });
         });
     };
 
     if (g_deepLKey && !isTurkicCyr) {
-        tryDeepLTranslate(prep, sl, tl, cb, runGoogleFallback);
+        tryDeepLTranslate(prep, sl, tl, finishTr, runGoogleFallback);
     } else {
-        runGoogleFallback();
+        runGoogleFallback(0, false);
     }
 }
 
@@ -2090,10 +2220,6 @@ function handleIncomingChatForAutoTr(rawLine) {
 
     // DİĞER OYUNCULAR -> Yabancı dilse direkt chat kutusunda yeşil [DİL→TR] olarak çevir!
     if (!g_autoTrOn || !isLikelyForeignMsg(body)) return;
-
-    var now = Date.now();
-    if (now - g_autoTrLastMs < 350) return;
-    g_autoTrLastMs = now;
 
     freeTranslateText(body, "tr", function (translated, srcLang) {
         if (!translated || translated.toLowerCase() === body.toLowerCase()) return;
