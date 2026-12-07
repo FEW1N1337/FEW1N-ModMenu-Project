@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.30 — 🌍 TÜRKÇEYİ ENGELLE, SADECE ÇEVİRİYİ GÖNDER
+// FEW1N LIVE OTA SCRIPT (live.js) v6.31 — 🇷🇺⇄🇹🇷 İSABETLİ RUSÇA / TÜRKÇE ARGO & OYUN ÇEVİRİSİ
 // ============================================================================
 
-FEW1N.setMeta("6.30", "🌍 Oyun Chatinde Türkçe Mesajı Engeller, Odaya Sadece Seçili Dildeki Çeviriyi Gönderir (16 Dil)");
+FEW1N.setMeta("6.31", "🇷🇺⇄🇹🇷 Çift Yönlü Yüksek İsabetli Rusça/Türkçe Oyun & Argo Çevirisi (Sadece Çeviri Gönder)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1717,14 +1717,151 @@ function isLikelyForeignMsg(txt) {
     return /[a-z]{3,}/i.test(txt);
 }
 
+// 🇷🇺 -> 🇹🇷 Kısa Rusça oyun/araba argosu doğrudan sözlük + ön-normalizasyon
+var kRuDirectTr = {
+    "го": "hadi gidelim",
+    "гоу": "hadi gidelim",
+    "го гонку": "hadi yarışalım",
+    "го дрифт": "hadi drift yapalım",
+    "гонка": "yarış",
+    "прив": "selam",
+    "ку": "selam",
+    "здарова": "selam dostum",
+    "спс": "teşekkürler",
+    "сяб": "teşekkürler",
+    "пж": "lütfen",
+    "плиз": "lütfen",
+    "хз": "bilmiyorum",
+    "мб": "belki",
+    "ща": "şimdi",
+    "щас": "şimdi",
+    "сори": "kusura bakma",
+    "сорри": "kusura bakma",
+    "норм": "güzel / iyi",
+    "нормик": "gayet güzel",
+    "имба": "efsane",
+    "топ": "süper / efsane",
+    "красава": "helal olsun",
+    "красавчик": "helal olsun",
+    "жиза": "aynen öyle",
+    "не тарань": "çarpma",
+    "стой": "dur",
+    "жди": "bekle",
+    "погнали": "hadi gidelim",
+    "сколько едет": "son hızı kaç"
+};
+
+var kRuWordNorm = [
+    [/(^|\s)прив(?=\s|$|[!?.,])/gi, "$1привет"],
+    [/(^|\s)здаров[а]?(?=\s|$|[!?.,])/gi, "$1привет"],
+    [/(^|\s)спс(?=\s|$|[!?.,])/gi, "$1спасибо"],
+    [/(^|\s)сяб(?=\s|$|[!?.,])/gi, "$1спасибо"],
+    [/(^|\s)пж(?=\s|$|[!?.,])/gi, "$1пожалуйста"],
+    [/(^|\s)плиз(?=\s|$|[!?.,])/gi, "$1пожалуйста"],
+    [/(^|\s)хз(?=\s|$|[!?.,])/gi, "$1не знаю"],
+    [/(^|\s)мб(?=\s|$|[!?.,])/gi, "$1может быть"],
+    [/(^|\s)щас?(?=\s|$|[!?.,])/gi, "$1сейчас"],
+    [/(^|\s)сорр?и(?=\s|$|[!?.,])/gi, "$1извини"],
+    [/(^|\s)норм(?:ик)?(?=\s|$|[!?.,])/gi, "$1хорошо"],
+    [/(^|\s)тачк(а|у|и|е)(?=\s|$|[!?.,])/gi, "$1машин$2"],
+    [/(^|\s)чел(?=\s|$|[!?.,])/gi, "$1парень"],
+    [/(^|\s)кент(?=\s|$|[!?.,])/gi, "$1друг"],
+    [/(^|\s)имба(?=\s|$|[!?.,])/gi, "$1круто"],
+    [/(^|\s)не таран(ь|и)?(?=\s|$|[!?.,])/gi, "$1не врезайся"],
+    [/(^|\s)максималк(а|у)(?=\s|$|[!?.,])/gi, "$1максимальная скорость"],
+    [/(^|\s)кикните(?=\s|$|[!?.,])/gi, "$1выгоните из комнаты"],
+    [/(^|\s)кик(?=\s|$|[!?.,])/gi, "$1выгнать"]
+];
+
+function normalizeRuForTranslate(txt) {
+    var s = String(txt || "").trim();
+    if (!s) return s;
+    s = s.replace(/(^|\s)го(?=\s|$|[!?.,])/gi, "$1давай");
+    for (var i = 0; i < kRuWordNorm.length; i++) {
+        s = s.replace(kRuWordNorm[i][0], kRuWordNorm[i][1]);
+    }
+    return s;
+}
+
+// 🇹🇷 -> 🇷🇺/EN Türkçe sohbet kısaltma ve oyun argosu normalizasyonu
+var kTrWordNorm = [
+    [/\bslm\b/gi, "selam"],
+    [/\bsa\b/gi, "selam"],
+    [/\bas\b/gi, "aleyküm selam"],
+    [/\bmrb\b/gi, "merhaba"],
+    [/\bnbr\b/gi, "naber"],
+    [/\bknk\b/gi, "kanka"],
+    [/\btmm\b/gi, "tamam"],
+    [/\beyw\b/gi, "teşekkürler"],
+    [/\bsagol\b/gi, "sağol"],
+    [/\btesekkur\b/gi, "teşekkürler"],
+    [/\byarisak\b/gi, "yarışalım"],
+    [/\byarisalim\b/gi, "yarışalım"],
+    [/\byaris\b/gi, "yarış"],
+    [/\bcarpma\b/gi, "çarpma"],
+    [/\bcarpmayin\b/gi, "çarpmayın"],
+    [/\bnerdesin\b/gi, "neredesin"],
+    [/\bnerde\b/gi, "nerede"],
+    [/\bhizli\b/gi, "hızlı"],
+    [/\bguzel\b/gi, "güzel"],
+    [/\bcok\b/gi, "çok"],
+    [/\bkac basiyo(r)?\b/gi, "maksimum kaç hız yapıyor"],
+    [/\bkac yapiyo(r)?\b/gi, "maksimum kaç hız yapıyor"],
+    [/\bkac\b/gi, "kaç"],
+    [/\bbas gaza\b/gi, "gaza bas"],
+    [/\byapma\b/gi, "yapma"],
+    [/\bsuan\b/gi, "şu an"],
+    [/\bdegil\b/gi, "değil"],
+    [/\bboyle\b/gi, "böyle"],
+    [/\bsoyle\b/gi, "söyle"],
+    [/\bopuyorum\b/gi, "görüşürüz"],
+    [/\bgorusuruz\b/gi, "görüşürüz"],
+    [/\bkolay gelsin\b/gi, "iyi oyunlar"],
+    [/\bhosgeldin\b/gi, "hoş geldin"]
+];
+
+function normalizeTrForTranslate(txt) {
+    var s = String(txt || "").trim();
+    if (!s) return s;
+    for (var i = 0; i < kTrWordNorm.length; i++) {
+        s = s.replace(kTrWordNorm[i][0], kTrWordNorm[i][1]);
+    }
+    return s;
+}
+
 // 3 katmanlı yüksek isabetli ücretsiz çeviri motoru:
-// 1) translate.googleapis.com (sl=tr veya sl=auto)
+// 1) translate.googleapis.com (sl=tr / sl=ru / sl=auto)
 // 2) clients5.google.com/translate_a/t (yedek Google motoru)
 // 3) api.mymemory.translated.net (bağımsız yedek)
 function freeTranslateText(text, targetLang, cb, sourceLang) {
     var tl = targetLang || "tr";
     var sl = sourceLang || "auto";
-    var q = encodeURIComponent(text);
+    var prep = String(text || "").trim();
+    if (!prep) { cb("", sl); return; }
+
+    // Kiril algılanırsa (Ukraynaca özel harf yoksa) doğrudan sl="ru" kilitle -> yüksek isabet!
+    var hasCyrillic = /[\u0400-\u04FF]/.test(prep);
+    var hasUkrOnly = /[іїєґІЇЄҐ]/.test(prep);
+    if (sl === "auto" && hasCyrillic && !hasUkrOnly) {
+        sl = "ru";
+    }
+
+    // 1) Rusça -> Türkçe: doğrudan hızlı oyun argosu sözlüğü + normalizasyon
+    if (sl === "ru" && tl === "tr") {
+        var lowRu = prep.toLowerCase().replace(/[!?.,]+$/g, "").trim();
+        if (kRuDirectTr[lowRu]) {
+            cb(kRuDirectTr[lowRu], "ru");
+            return;
+        }
+        prep = normalizeRuForTranslate(prep);
+    }
+
+    // 2) Türkçe -> Rusça/İngilizce/diğer: Türkçe argo ve eksik harf normalizasyonu
+    if (sl === "tr") {
+        prep = normalizeTrForTranslate(prep);
+    }
+
+    var q = encodeURIComponent(prep);
 
     if (FEW1N.httpFetch) {
         var gUrl1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sl + "&tl=" + tl + "&dt=t&q=" + q;
