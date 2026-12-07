@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.25 — 🛑 OTO PLAKA DEĞİŞİMİ & RESET İPTAL EDİLDİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.26 — 🌀 SEÇİLİ OYUNCU ORBİT (HERKESTE & KENDİN)
 // ============================================================================
 
-FEW1N.setMeta("6.25", "🛑 Otomatik Plaka Değişimi / Reset Döngüleri Tamamen Kaldırıldı + 🔴🟡 Konum Korumalı Renkli Chat");
+FEW1N.setMeta("6.26", "🌀 İstediğin Oyuncuyu Etrafında Orbit Döndür (Herkeste) + 🛸 Hedef Etrafında Orbit + ⚙️ Ayarlar");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -52,6 +52,15 @@ var g_joinRestoreTick = 0;
 var g_joinLeaveWait   = 0;
 var g_joinEnterNick   = "";
 var g_joinSavedPos    = null;
+var g_otaOrbitMode    = 0;      // 0=Kapalı, 1=Hedefi benim etrafımda döndür (Herkeste), 2=Ben hedefin etrafında dön
+var g_otaOrbitActor   = 0;
+var g_otaOrbitNick    = "";
+var g_otaOrbitAngle   = 0.0;
+var g_otaOrbitRadius  = 8.5;
+var g_otaOrbitSpeed   = 0.45;
+var g_otaOrbitHeight  = 1.2;
+var g_otaOrbitCachedSS = "";
+var g_otaOrbitScanTick = 0;
 
 var g_regItems    = [];
 var g_regTicks    = [];
@@ -70,7 +79,7 @@ var _masterTickReg = false;
 function hasAnyActiveLiveJob() {
     if (g_antiKickOtaOn || g_rainbowPaintOn || g_policePaintOn ||
         g_keepRoomTopOn || g_turboRoomOn || g_sniperOn || g_joinTestRoom !== "" ||
-        g_joinLeaveWait > 0 || g_joinRestoreTick > 0) return true;
+        g_joinLeaveWait > 0 || g_joinRestoreTick > 0 || g_otaOrbitMode > 0) return true;
     if (g_autoBanVkOn) {
         var b = (typeof loadPermBans === "function") ? loadPermBans() : [];
         if (b && b.length > 0) return true;
@@ -2242,6 +2251,169 @@ if (FEW1N.onTick) {
     });
 }
 
-// v6.24: Aktif JS işleri varsa native liveTick'i açık tut
+// ============================================================================
+// v6.26: 🌀 SEÇİLİ OYUNCU ORBİT (HERKESTE HEDEFİ DÖNDÜR + KENDİN HEDEF ETRAFINDA DÖN)
+// ============================================================================
+(function loadSavedOtaOrbitCfg() {
+    if (!FEW1N.getPref) return;
+    var r = parseFloat(FEW1N.getPref("ota_orbit_r", "8.5"));
+    var s = parseFloat(FEW1N.getPref("ota_orbit_s", "0.45"));
+    var h = parseFloat(FEW1N.getPref("ota_orbit_h", "1.2"));
+    if (!isNaN(r) && r >= 2 && r <= 60) g_otaOrbitRadius = r;
+    if (!isNaN(s) && s >= 0.05 && s <= 3.0) g_otaOrbitSpeed = s;
+    if (!isNaN(h) && h >= -5 && h <= 40) g_otaOrbitHeight = h;
+})();
+
+function findSmoothSyncForActor(actorNr) {
+    if (actorNr <= 0 || !FEW1N.findObjects) return "";
+    try {
+        var list = FEW1N.findObjects("", "SmoothSyncRCC") || [];
+        for (var i = 0; i < list.length; i++) {
+            var ss = list[i];
+            if (!ss || (FEW1N.isAlive && !FEW1N.isAlive(ss))) continue;
+            if (FEW1N.isMine && FEW1N.isMine(ss)) continue;
+            if (FEW1N.getOwnerActor && FEW1N.getOwnerActor(ss) === actorNr) {
+                return ss;
+            }
+        }
+    } catch (e) {}
+    return "";
+}
+
+addBtnIn("👑", "ota_orbit_target_around_me", "🌀 Seçili Oyuncuyu Etrafımda Orbit Döndür (Herkeste)", "red", function () {
+    if (!FEW1N.pickPlayer) {
+        FEW1N.alert("⚠️", "Oyuncu seçici bulunamadı.");
+        return;
+    }
+    FEW1N.pickPlayer("🌀 Kimi Etrafında Orbit Döndüreceksin?", function (act, nm) {
+        if (!act || act <= 0) return;
+        g_otaOrbitActor = act;
+        g_otaOrbitNick = nm || ("Actor #" + act);
+        g_otaOrbitMode = 1;
+        g_otaOrbitAngle = 0.0;
+        g_otaOrbitCachedSS = findSmoothSyncForActor(act);
+        g_otaOrbitScanTick = 0;
+        syncLiveTickActive();
+        FEW1N.log("🌀 [OTA ORBIT] Hedefi etrafımda döndür: " + g_otaOrbitNick + " (#" + act + ")");
+        FEW1N.alert(
+            "🌀 Hedef Orbit Başladı!",
+            "Hedef: " + g_otaOrbitNick + " (#" + act + ")\n" +
+            "Yarıçap: " + g_otaOrbitRadius + "m | Hız: " + g_otaOrbitSpeed + " | Yükseklik: +" + g_otaOrbitHeight + "m\n\n" +
+            "Durdurmak için '🛑 Oyuncu Orbit Durdur' butonuna bas."
+        );
+    });
+});
+
+addBtnIn("👑", "ota_orbit_me_around_target", "🛸 Seçili Oyuncunun Etrafında Orbit Dön (Benim Aracım)", "cyan", function () {
+    if (!FEW1N.pickPlayer) {
+        FEW1N.alert("⚠️", "Oyuncu seçici bulunamadı.");
+        return;
+    }
+    FEW1N.pickPlayer("🛸 Kimin Etrafında Orbit Döneceksin?", function (act, nm) {
+        if (!act || act <= 0) return;
+        g_otaOrbitActor = act;
+        g_otaOrbitNick = nm || ("Actor #" + act);
+        g_otaOrbitMode = 2;
+        g_otaOrbitAngle = 0.0;
+        g_otaOrbitCachedSS = "";
+        syncLiveTickActive();
+        FEW1N.log("🛸 [OTA ORBIT] Hedef etrafında dön: " + g_otaOrbitNick + " (#" + act + ")");
+        FEW1N.alert(
+            "🛸 Oyuncu Orbit Başladı!",
+            "Hedef: " + g_otaOrbitNick + " (#" + act + ")\n" +
+            "Yarıçap: " + g_otaOrbitRadius + "m | Hız: " + g_otaOrbitSpeed + " | Yükseklik: +" + g_otaOrbitHeight + "m\n\n" +
+            "Durdurmak için '🛑 Oyuncu Orbit Durdur' butonuna bas."
+        );
+    });
+});
+
+addBtnIn("👑", "ota_orbit_settings", "⚙️ Orbit Ayarları (Yarıçap / Hız / Yükseklik)", "gold", function () {
+    var defStr = g_otaOrbitRadius + ", " + g_otaOrbitSpeed + ", " + g_otaOrbitHeight;
+    FEW1N.prompt(
+        "⚙️ Orbit Ayarları",
+        "Virgülle sırasıyla yaz: Yarıçap (2-60m), Hız (0.1-2.5), Yükseklik (0-30m)\nÖrnek: 8.5, 0.45, 1.2",
+        "8.5, 0.45, 1.2",
+        defStr,
+        function (val) {
+            var p = String(val || "").split(",");
+            if (p.length < 1) return;
+            var r = parseFloat(p[0]);
+            var s = (p.length >= 2) ? parseFloat(p[1]) : g_otaOrbitSpeed;
+            var h = (p.length >= 3) ? parseFloat(p[2]) : g_otaOrbitHeight;
+            if (!isNaN(r) && r >= 2 && r <= 60) g_otaOrbitRadius = r;
+            if (!isNaN(s) && s >= 0.05 && s <= 3.0) g_otaOrbitSpeed = s;
+            if (!isNaN(h) && h >= -5 && h <= 40) g_otaOrbitHeight = h;
+            if (FEW1N.setPref) {
+                FEW1N.setPref("ota_orbit_r", String(g_otaOrbitRadius));
+                FEW1N.setPref("ota_orbit_s", String(g_otaOrbitSpeed));
+                FEW1N.setPref("ota_orbit_h", String(g_otaOrbitHeight));
+            }
+            FEW1N.alert("✅ Orbit Ayarı Kaydedildi",
+                "Yarıçap: " + g_otaOrbitRadius + "m\nHız: " + g_otaOrbitSpeed + "\nYükseklik: +" + g_otaOrbitHeight + "m");
+        }
+    );
+});
+
+addBtnIn("👑", "ota_orbit_stop", "🛑 Oyuncu Orbit Durdur", "white", function () {
+    var wasOn = (g_otaOrbitMode > 0);
+    var prev = g_otaOrbitNick;
+    g_otaOrbitMode = 0;
+    g_otaOrbitActor = 0;
+    g_otaOrbitNick = "";
+    g_otaOrbitCachedSS = "";
+    syncLiveTickActive();
+    FEW1N.alert("🛑 Orbit Durduruldu", wasOn ? (prev + " orbit kilidi kapatıldı.") : "Aktif orbit zaten kapalıydı.");
+});
+
+if (FEW1N.onTick) {
+    FEW1N.onTick(function () {
+        if (g_otaOrbitMode <= 0 || g_otaOrbitActor <= 0) return;
+
+        g_otaOrbitAngle += g_otaOrbitSpeed;
+        if (g_otaOrbitAngle > 6.2831853) g_otaOrbitAngle -= 6.2831853;
+
+        if (g_otaOrbitMode === 1) {
+            // Hedef oyuncunun arabasını BENİM etrafımda döndür (RpcTeleport -> Herkeste)
+            if (!FEW1N.getPos || !FEW1N.sendRPC) return;
+            var myP = FEW1N.getPos();
+            if (!myP || typeof myP.x !== "number") return;
+
+            if (!g_otaOrbitCachedSS || (FEW1N.isAlive && !FEW1N.isAlive(g_otaOrbitCachedSS))) {
+                g_otaOrbitScanTick++;
+                if ((g_otaOrbitScanTick % 4) !== 1) return;
+                g_otaOrbitCachedSS = findSmoothSyncForActor(g_otaOrbitActor);
+                if (!g_otaOrbitCachedSS) return;
+            }
+
+            var dx = myP.x + Math.cos(g_otaOrbitAngle) * g_otaOrbitRadius;
+            var dy = myP.y + g_otaOrbitHeight;
+            var dz = myP.z + Math.sin(g_otaOrbitAngle) * g_otaOrbitRadius;
+            var yaw = (g_otaOrbitAngle * 57.29578 + 90.0) % 360.0;
+
+            var posArg = { t: "v3", x: dx, y: dy, z: dz };
+            var rotArg = { t: "v3", x: 0.0, y: yaw, z: 0.0 };
+            var sclArg = { t: "v3", x: 1.0, y: 1.0, z: 1.0 };
+
+            try {
+                FEW1N.sendRPC(g_otaOrbitCachedSS, "RpcTeleport", 0, [posArg, rotArg, sclArg, { t: "f", v: 0.8 }]);
+                FEW1N.sendRPC(g_otaOrbitCachedSS, "RpcNonServerOwnedTeleportFromServer", 0, [posArg, rotArg, sclArg]);
+            } catch (e) {}
+        } else if (g_otaOrbitMode === 2) {
+            // BENİM arabamı hedef oyuncunun etrafında döndür
+            if (!FEW1N.playerPos || !FEW1N.setPos) return;
+            var tP = FEW1N.playerPos(g_otaOrbitActor);
+            if (!tP || typeof tP.x !== "number") return;
+
+            var nx = tP.x + Math.cos(g_otaOrbitAngle) * g_otaOrbitRadius;
+            var ny = tP.y + g_otaOrbitHeight;
+            var nz = tP.z + Math.sin(g_otaOrbitAngle) * g_otaOrbitRadius;
+
+            FEW1N.setPos(nx, ny, nz);
+            if (FEW1N.setVel) FEW1N.setVel(0, 0, 0);
+        }
+    });
+}
+
+// v6.26: Aktif JS işleri varsa native liveTick'i açık tut
 syncLiveTickActive();
 
