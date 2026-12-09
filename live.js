@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.41 — 🗺️ CANLI MAPLIST + TÜRKÇE TEK TIK HARİTA MENÜSÜ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.42 — 🗺️ ANINDA ÇOK OYUNCULU HARİTA SENKRONU (TAKILMA FIX)
 // ============================================================================
 
-FEW1N.setMeta("6.41", "🗺️ Canlı MapList + Türkçe Tek Tık Harita Menüsü (Sıfır 'Sahne Bulunamadı' Hatası)");
+FEW1N.setMeta("6.42", "🗺️ Çok Oyunculu Odada Harita Değişimi Takılma Fix (SendAllOutgoingCommands + curScn)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1375,9 +1375,10 @@ function stepMapUnfreeze() {
         syncLiveTickActive();
         return;
     }
-    if (now - g_mapUnfreezeLastMs < 1100) return;
+    if (now - g_mapUnfreezeLastMs < 900) return;
     g_mapUnfreezeLastMs = now;
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "NewSceneLoaded", []); } catch (e) {}
     try {
         var ls = FEW1N.invoke("", "", "HR_LoadingScreen", "ejg", []);
@@ -1399,16 +1400,24 @@ function loadMapIdxTr(idx, labelTr) {
             var lp = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_LocalPlayer", []);
             if (lp && String(lp).indexOf("@0x") === 0) {
                 FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SetMasterClient", [lp]);
+                FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []);
             }
         } catch (e) {}
     }
+    // 1) Otomatik sahne senkronunu aç + curScn oda özelliğini doğrudan yayınla
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_AutomaticallySyncScene", [true]); } catch (e) {}
+    try { if (FEW1N.setRoomProp) FEW1N.setRoomProp("curScn", idx, false); } catch (e) {}
+    // 2) Sahneyi yükle ve kuyruğu ANINDA sunucuya bas (başka oyuncular varken 'Bağlanıyor'da takılmasını önler!)
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LoadLevel", [idx]); } catch (e) {}
-    g_mapUnfreezeUntilMs = Date.now() + 7000;
-    g_mapUnfreezeLastMs = Date.now() + 300;
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+
+    g_mapUnfreezeUntilMs = Date.now() + 7500;
+    g_mapUnfreezeLastMs = Date.now() + 200;
     syncLiveTickActive();
-    FEW1N.log("🗺️ [TR Harita] #" + idx + " yükleniyor: " + labelTr);
-    FEW1N.alert("🗺️ Harita Yükleniyor!", labelTr + " (#" + idx + ")\n\nMaster sensen odadaki herkes birkaç saniye içinde yeni haritaya geçer.");
+    FEW1N.log("🗺️ [TR Harita] #" + idx + " yükleniyor + SendAllOutgoingCommands basıldı: " + labelTr);
+    FEW1N.alert("🗺️ Harita Yükleniyor!", labelTr + " (#" + idx + ")\n\nSenkron paketi anında sunucuya gönderildi — odadaki herkesle birlikte yeni haritaya geçiliyor.");
 }
 
 function mapColorForRaw(raw) {
