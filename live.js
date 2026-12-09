@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.44 — 🗺️ FULL HARİTA SENKRONU (+ TELEPORTANDOPENRPC)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.45 — 🚗 HARİTA DEĞİŞİNCE ARAÇ SPAWN FIX (HR_PhotonObserver)
 // ============================================================================
 
-FEW1N.setMeta("6.44", "🗺️ Çok Oyunculu Harita Fix + Oto TeleportAndOpenRPC + startLoading Kapatıcı");
+FEW1N.setMeta("6.45", "🚗 Harita Değişince Araç Spawn Fix (HR_PhotonObserver.receivedRoomInfo + OnJoinedRoom)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -31,6 +31,7 @@ var g_trInFlight        = 0;
 var g_mapUnfreezeUntilMs = 0;
 var g_mapUnfreezeLastMs  = 0;
 var g_mapSentOpenRpc     = false;
+var g_mapTriggeredJoin   = false;
 var g_pendingMapLoad     = null;
 var g_trMapMenuOpen      = false;
 var g_trMapItems         = [];
@@ -1377,32 +1378,56 @@ function stepMapUnfreeze() {
         syncLiveTickActive();
         return;
     }
-    if (now - g_mapUnfreezeLastMs < 850) return;
+    if (now - g_mapUnfreezeLastMs < 750) return;
     g_mapUnfreezeLastMs = now;
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "NewSceneLoaded", []); } catch (e) {}
-    // 1) HR_LoadingScreen overlay kapat
+
+    // 1) HR_PhotonObserver.receivedRoomInfo (@0x28) = true yap (araç spawn bekleme kilidini açar!)
+    var obsList = [];
+    try { obsList = FEW1N.findObjects ? (FEW1N.findObjects("", "HR_PhotonObserver") || []) : []; } catch (e) {}
+    for (var oi = 0; oi < obsList.length; oi++) {
+        try { if (FEW1N.writeBool) FEW1N.writeBool(obsList[oi], 0x28, true); } catch (e) {}
+    }
+
+    // 2) Yeni sahnede HR_GamePlayHandler varsa ama araç (player @ 0x40) hâlâ spawn olmadıysa OnJoinedRoom tetikle!
+    var gp = "";
+    var hasCar = false;
+    try { gp = FEW1N.invoke("", "", "HR_GamePlayHandler", "eic", []) || ""; } catch (e) {}
+    if (gp && String(gp).indexOf("@0x") === 0 && FEW1N.readPtr) {
+        var ply = FEW1N.readPtr(gp, 0x40);
+        hasCar = !!(ply && String(ply).indexOf("@0x") === 0 && (!FEW1N.isAlive || FEW1N.isAlive(ply)));
+        if (!hasCar && !g_mapTriggeredJoin && (g_mapUnfreezeUntilMs - now) <= 6400) {
+            g_mapTriggeredJoin = true;
+            for (var oj = 0; oj < obsList.length; oj++) {
+                try { FEW1N.invoke(obsList[oj], "", "HR_PhotonObserver", "OnJoinedRoom", []); } catch (e) {}
+            }
+            FEW1N.log("🚗 [TR Harita] HR_PhotonObserver.receivedRoomInfo=true + OnJoinedRoom tetiklendi!");
+        }
+        // Araç spawn olduysa veya >4sn geçtiyse startLoading perdesini kapat
+        if (hasCar || (g_mapUnfreezeUntilMs - now) <= 4000) {
+            try {
+                var sl = FEW1N.readPtr(gp, 0x48);
+                if (sl && String(sl).indexOf("@0x") === 0) {
+                    FEW1N.invoke(sl, "UnityEngine", "CanvasGroup", "set_alpha", [0.0]);
+                    FEW1N.invoke(sl, "UnityEngine", "CanvasGroup", "set_blocksRaycasts", [false]);
+                    FEW1N.invoke(sl, "UnityEngine", "CanvasGroup", "set_interactable", [false]);
+                }
+            } catch (e) {}
+        }
+    }
+
+    // 3) HR_LoadingScreen overlay kapat
     try {
         var ls = FEW1N.invoke("", "", "HR_LoadingScreen", "ejg", []);
         if (ls && String(ls).indexOf("@0x") === 0) {
             FEW1N.invoke(ls, "", "HR_LoadingScreen", "SetState", [false]);
         }
     } catch (e) {}
-    // 2) HR_GamePlayHandler.startLoading (CanvasGroup @ 0x48) 'Bağlanıyor' perdesini doğrudan kapat!
-    try {
-        var gp = FEW1N.invoke("", "", "HR_GamePlayHandler", "eic", []);
-        if (gp && String(gp).indexOf("@0x") === 0 && FEW1N.readPtr) {
-            var sl = FEW1N.readPtr(gp, 0x48);
-            if (sl && String(sl).indexOf("@0x") === 0) {
-                FEW1N.invoke(sl, "UnityEngine", "CanvasGroup", "set_alpha", [0.0]);
-                FEW1N.invoke(sl, "UnityEngine", "CanvasGroup", "set_blocksRaycasts", [false]);
-                FEW1N.invoke(sl, "UnityEngine", "CanvasGroup", "set_interactable", [false]);
-            }
-        }
-    } catch (e) {}
-    // 3) ~2sn sonra odadaki HERKESE TeleportAndOpenRPC yolla (geçiş perdesini herkes için açar!)
-    if (!g_mapSentOpenRpc && (g_mapUnfreezeUntilMs - now) <= 5800) {
+
+    // 4) Araç spawn olduktan sonra (~2.5sn) odadaki HERKESE TeleportAndOpenRPC yolla
+    if (!g_mapSentOpenRpc && (hasCar || (g_mapUnfreezeUntilMs - now) <= 5000)) {
         try {
             var phList = FEW1N.findObjects ? FEW1N.findObjects("", "HR_PhotonHandler") : [];
             if (phList && phList.length > 0 && FEW1N.sendRPC) {
@@ -1427,7 +1452,8 @@ function executeConfirmedMapLoad(idx, labelTr) {
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
 
     g_mapSentOpenRpc = false;
-    g_mapUnfreezeUntilMs = Date.now() + 8000;
+    g_mapTriggeredJoin = false;
+    g_mapUnfreezeUntilMs = Date.now() + 8500;
     g_mapUnfreezeLastMs = Date.now() + 250;
     syncLiveTickActive();
     FEW1N.log("🗺️ [TR Harita] MASTER ONAYLI LoadLevel(#" + idx + ") + Flush: " + labelTr);
