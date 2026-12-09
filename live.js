@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.38 — 🗺️ TEK TIK TÜRKÇE HARİTA BUTONLARI (OYUNDAKİ GİBİ)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.39 — 🗺️ DUMP DOĞRULAMALI TÜRKÇE HARİTA BUTONLARI
 // ============================================================================
 
-FEW1N.setMeta("6.38", "🗺️ Tek Tık Türkçe Harita Butonları (Otoyol/Çöl/Orman/Drift Yeri + Hava) + DeepL Pro Çeviri");
+FEW1N.setMeta("6.39", "🗺️ Dump Doğrulamalı Tek Tık Türkçe Harita Butonları (HighwayMainMenu Fix) + DeepL Pro Çeviri");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1317,7 +1317,7 @@ function translateMapNameTr(raw) {
 }
 
 function isInternalMenuScene(raw) {
-    return /^(boot|init|splash|loading|mainmenu|main_menu|menu|lobby|garage|intro|preload)/i.test(String(raw || "").trim());
+    return /(boot|init|splash|loading|mainmenu|main_menu|menu|lobby|garage|carcreation|car_creation|intro|preload)/i.test(String(raw || "").trim());
 }
 
 function scanBuildScenesTr() {
