@@ -8602,7 +8602,7 @@ static void few1n_liveSetupContext(void) {
     };
 
     JSValue *api = [JSValue valueWithNewObjectInContext:g_liveCtx];
-    api[@"nativeVersion"] = @"129.0";
+    api[@"nativeVersion"] = @"130.0";
 
     api[@"log"] = ^(NSString *msg) {
         if (msg) FLog([NSString stringWithFormat:@"⚡[LIVE] %@", msg]);
@@ -11253,9 +11253,9 @@ static void h_casMobileConsent(void* flow) {
 // ==== v114.31 KOYU / NEON TEMA (modern mod menu görünümü) ====
 // Koyu cam panel + neon cyan/mor vurgular. Tüm menü bu paletten türer;
 // selector/key mantığı değişmedi, yalnız görsel.
-#define C_BG     [UIColor colorWithRed:0.055 green:0.065 blue:0.10 alpha:0.97] // koyu cam panel
-#define C_CARD   [UIColor colorWithRed:0.11 green:0.13 blue:0.18 alpha:1.0]    // koyu slate kart
-#define C_CARD2  [UIColor colorWithRed:0.09 green:0.11 blue:0.16 alpha:1.0]    // biraz daha koyu
+#define C_BG     [UIColor colorWithRed:0.055 green:0.065 blue:0.10 alpha:0.62] // saydam koyu cam panel (v130)
+#define C_CARD   [UIColor colorWithRed:0.11 green:0.13 blue:0.18 alpha:0.55]   // saydam slate kart
+#define C_CARD2  [UIColor colorWithRed:0.09 green:0.11 blue:0.16 alpha:0.48]   // saydam koyu kart
 #define C_ON     [UIColor colorWithRed:0.0 green:0.90 blue:1.0 alpha:1.0]      // neon cyan (acik)
 #define C_OFF    [UIColor colorWithRed:0.24 green:0.27 blue:0.34 alpha:1.0]    // koyu gri (kapali)
 #define C_RED    [UIColor colorWithRed:1.0 green:0.30 blue:0.42 alpha:1.0]     // neon kirmizi/pembe
@@ -11452,12 +11452,12 @@ static UIViewController* few1n_topVC(void) {
     // HEADER - canli mavi baslik bandi (beyaz metin uzerinde parlar)
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0,0,pw,64)];
     header.tag = 9200;
-    header.backgroundColor = [UIColor colorWithRed:0.07 green:0.09 blue:0.15 alpha:1.0];
+    header.backgroundColor = [UIColor colorWithRed:0.07 green:0.09 blue:0.15 alpha:0.65];
     CAGradientLayer *hgrad = [CAGradientLayer layer];
     hgrad.name = @"few1n_hgrad";
     hgrad.frame = CGRectMake(0,0,pw,64);
-    hgrad.colors = @[(id)[UIColor colorWithRed:0.10 green:0.16 blue:0.30 alpha:1.0].CGColor,
-                     (id)[UIColor colorWithRed:0.05 green:0.07 blue:0.13 alpha:1.0].CGColor];
+    hgrad.colors = @[(id)[UIColor colorWithRed:0.10 green:0.16 blue:0.30 alpha:0.68].CGColor,
+                     (id)[UIColor colorWithRed:0.05 green:0.07 blue:0.13 alpha:0.55].CGColor];
     hgrad.startPoint = CGPointMake(0,0); hgrad.endPoint = CGPointMake(1,1);
     [header.layer insertSublayer:hgrad atIndex:0];
     // alt kenara ince neon cizgi (header ile içeriği ayirir)
@@ -16384,14 +16384,44 @@ static void few1n_startCarCloneAttempt(NSString *scene) {
     (void)rn;
     [self simpleAlert:@"🗺️ Yüklendi" msg:[NSString stringWithFormat:@"%@ (#%d) yükleniyor. Master sensin — oda birkaç saniyede KENDİLİĞİNDEN açılır, kimseyi beklemezsin (yeni yöntem). Yanlış harita geldiyse #numarayı söyle.", title, idx]];
 }
+// v130.0: Oyundaki ham İngilizce harita/hava adlarını birebir Türkçeye çevirir
+static NSString* few1n_trMapLabel(NSString *raw) {
+    if (!raw || raw.length == 0) return @"Harita";
+    NSString *low = raw.lowercaseString;
+    NSMutableArray<NSString*> *parts = [NSMutableArray array];
+
+    if ([low containsString:@"highway"] || [low containsString:@"freeway"] || [low containsString:@"autobahn"]) [parts addObject:@"🛣️ Otoyol"];
+    else if ([low containsString:@"desert"] || [low containsString:@"canyon"] || [low containsString:@"sand"]) [parts addObject:@"🏜️ Çöl"];
+    else if ([low containsString:@"forest"] || [low containsString:@"wood"]) [parts addObject:@"🌲 Orman"];
+    else if ([low containsString:@"drift"] || [low containsString:@"place"]) [parts addObject:@"💨 Drift Yeri"];
+    else if ([low containsString:@"city"] || [low containsString:@"town"]) [parts addObject:@"🏙️ Şehir"];
+    else if ([low containsString:@"port"] || [low containsString:@"harbor"]) [parts addObject:@"⚓ Liman"];
+    else if ([low containsString:@"offroad"] || [low containsString:@"dirt"]) [parts addObject:@"⛰️ Arazi"];
+    else if ([low containsString:@"track"] || [low containsString:@"race"]) [parts addObject:@"🏁 Yarış Pisti"];
+    else [parts addObject:[NSString stringWithFormat:@"🗺️ %@", raw]];
+
+    if ([low containsString:@"fog"] || [low containsString:@"mist"]) [parts addObject:@"🌫️ Sisli"];
+    else if ([low containsString:@"rain"] || [low containsString:@"wet"] || [low containsString:@"storm"]) [parts addObject:@"🌧️ Yağmurlu"];
+    else if ([low containsString:@"sunset"] || [low containsString:@"pink"] || [low containsString:@"evening"] || [low containsString:@"dusk"]) [parts addObject:@"🌇 Gün Batımı"];
+    else if ([low containsString:@"sunrise"] || [low containsString:@"dawn"] || [low containsString:@"morning"]) [parts addObject:@"🌅 Gün Doğumu"];
+    else if ([low containsString:@"night"] || [low containsString:@"dark"]) [parts addObject:@"🌙 Gece"];
+    else if ([low containsString:@"snow"] || [low containsString:@"winter"]) [parts addObject:@"❄️ Karlı"];
+    else if ([low containsString:@"day"] || [low containsString:@"sunny"] || [low containsString:@"clear"]) [parts addObject:@"☀️ Gündüz"];
+
+    if ([low containsString:@"notraffic"] || [low containsString:@"no_traffic"]) [parts addObject:@"🚫 Trafiksiz"];
+    else if ([low containsString:@"traffic"]) [parts addObject:@"🚦 Trafikli"];
+
+    return [parts componentsJoinedByString:@" — "];
+}
+
 - (void)mapListY5 {
     if (!pn_getInRoom || !pn_getInRoom()) { [self simpleAlert:@"🗺️ Harita Seç" msg:@"Odada olmalisin (kendi odanda + master iken)."]; return; }
     // v114.96: oyunun KENDI MapList'inden GERCEK harita adlari (canli okuma — dogru isimler).
     NSArray<NSString*> *realMaps = few1n_readMapNames();
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"🗺️ Harita Seç"
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"🗺️ Türkçe Harita Seç"
         message:(realMaps.count > 0
-            ? [NSString stringWithFormat:@"Oyundaki %lu harita. MASTER iken seç — oda birkaç saniyede KENDİLİĞİNDEN açılır (kimseyi beklemezsin). İsim yanlış haritaya denk gelirse #numarayı söyle.", (unsigned long)realMaps.count]
-            : @"MapList okunamadı (oyuna tam gir). Numara ile (Y5). MASTER iken oda kendiliğinden açılır.")
+            ? [NSString stringWithFormat:@"Oyundaki %lu harita (Türkçe). MASTER iken seç — oda birkaç saniyede KENDİLİĞİNDEN açılır.", (unsigned long)realMaps.count]
+            : @"MapList okunamadı (oyuna tam gir). Numara ile seçebilirsin.")
         preferredStyle:UIAlertControllerStyleActionSheet];
     if (realMaps.count > 0) {
         // v115.7: ANALIZ — her isim icin DOGRU build index'i SceneUtility.GetScenePath
@@ -16400,19 +16430,21 @@ static void few1n_startCarCloneAttempt(NSString *scene) {
         int i = 0;
         for (NSString *mapName in realMaps) {
             int arrIdx = i++;
-            NSString *cap = mapName;
+            NSString *low = mapName.lowercaseString;
+            if ([low containsString:@"menu"] || [low containsString:@"carcreation"] || [low containsString:@"lobby"]) continue;
+            NSString *trName = few1n_trMapLabel(mapName);
             int bi = few1n_buildIndexForName(mapName);       // KESIN build index
             int useIdx = (bi >= 0) ? bi : arrIdx;            // bulunamazsa dizi pozisyonu
-            NSString *tag = (bi >= 0) ? [NSString stringWithFormat:@"#%d ✓", bi] : [NSString stringWithFormat:@"#%d ?", arrIdx];
-            [ac addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@  %@", mapName, tag] style:UIAlertActionStyleDefault handler:^(UIAlertAction*a){
-                [self y5LoadIdx:useIdx label:cap];
+            NSString *tag = (bi >= 0) ? [NSString stringWithFormat:@"#%d ✓", bi] : [NSString stringWithFormat:@"#%d", arrIdx];
+            [ac addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@  (%@)", trName, tag] style:UIAlertActionStyleDefault handler:^(UIAlertAction*a){
+                [self y5LoadIdx:useIdx label:trName];
             }]];
         }
     } else {
         // Fallback: MapList init olmadi -> onayli build sahneleri (LoadLevel int)
         NSArray *maps = @[
-            @{@"t":@"Track", @"i":@0}, @{@"t":@"City", @"i":@1}, @{@"t":@"Highway", @"i":@2}, @{@"t":@"Desert", @"i":@3},
-            @{@"t":@"Port", @"i":@4}, @{@"t":@"Offroad", @"i":@5}, @{@"t":@"Forest", @"i":@6}, @{@"t":@"City Night", @"i":@7},
+            @{@"t":@"🏁 Yarış Pisti", @"i":@0}, @{@"t":@"🏙️ Şehir", @"i":@1}, @{@"t":@"🛣️ Otoyol", @"i":@2}, @{@"t":@"🏜️ Çöl", @"i":@3},
+            @{@"t":@"⚓ Liman", @"i":@4}, @{@"t":@"⛰️ Arazi", @"i":@5}, @{@"t":@"🌲 Orman", @"i":@6}, @{@"t":@"🏙️ Şehir — 🌙 Gece", @"i":@7},
         ];
         for (NSDictionary *m in maps) {
             int idx = [m[@"i"] intValue]; NSString *title = m[@"t"];
