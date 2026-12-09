@@ -8602,7 +8602,7 @@ static void few1n_liveSetupContext(void) {
     };
 
     JSValue *api = [JSValue valueWithNewObjectInContext:g_liveCtx];
-    api[@"nativeVersion"] = @"130.0";
+    api[@"nativeVersion"] = @"131.0";
 
     api[@"log"] = ^(NSString *msg) {
         if (msg) FLog([NSString stringWithFormat:@"⚡[LIVE] %@", msg]);
@@ -11806,6 +11806,9 @@ static UIViewController* few1n_topVC(void) {
     y = [self header:@"⚙️  OTA SİSTEM & GELİŞTİRİCİ" atY:y];
     y = [self actionRow:@"🔴  Tüm Aktif Özellikleri Kapat (Tek Tık)" color:C_RED atY:y action:@selector(turnOffAllActive)];
     y = [self actionRow:@"🎨  Menü Teması & F1 Buton Ayarı" color:C_CYAN atY:y action:@selector(pickMenuTheme)];
+    y = [self actionRow:@"👁️  Menü Şeffaflığı Ayarla (%20 – %100)" color:C_CYAN atY:y action:@selector(pickMenuOpacity)];
+    y = [self actionRow:@"🖌️  Menü Arka Plan Rengi Değiştir" color:C_GOLD atY:y action:@selector(pickMenuBgColor)];
+    y = [self actionRow:@"📐  Menü Boyutu Büyüt / Küçült" color:C_ON atY:y action:@selector(pickMenuScale)];
     y = [self actionRow:@"🔄  Ayarları Yedekle / Sıfırla" color:C_GOLD atY:y action:@selector(backupOrResetSettings)];
     y = [self actionRow:@"🔄  Canlı Scripti İndir & Çalıştır (0sn GitHub API)" color:C_ON atY:y action:@selector(liveFetchNow)];
     y = [self actionRow:@"⚡  Canlı Aksiyonları Aç (Ekstra Menü)" color:C_GOLD atY:y action:@selector(liveOpenActions)];
@@ -12284,33 +12287,70 @@ static BOOL g_favDidMove = NO;
     }
 }
 
+- (CGFloat)currentMenuScale {
+    float sc = [[NSUserDefaults standardUserDefaults] floatForKey:@"few1n_menu_scale"];
+    if (sc < 0.60f || sc > 1.40f) sc = 1.0f;
+    return (CGFloat)sc;
+}
+
 - (void)applySavedMenuTheme {
-    NSInteger tid = [[NSUserDefaults standardUserDefaults] integerForKey:@"few1n_theme_id"];
-    float fabAlpha = [[NSUserDefaults standardUserDefaults] floatForKey:@"few1n_fab_alpha"];
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSInteger tid = [ud integerForKey:@"few1n_theme_id"];
+    float fabAlpha = [ud floatForKey:@"few1n_fab_alpha"];
     if (fabAlpha < 0.25f || fabAlpha > 1.0f) fabAlpha = 1.0f;
+
+    // v131.0: Kayitli menu seffafligi (0.20..1.00, varsayilan 0.62)
+    float menuAlpha = [ud objectForKey:@"few1n_menu_alpha"] ? [ud floatForKey:@"few1n_menu_alpha"] : 0.62f;
+    if (menuAlpha < 0.20f) menuAlpha = 0.20f;
+    if (menuAlpha > 1.0f)  menuAlpha = 1.0f;
+
+    // v131.0: Kayitli menu arka plan rengi
+    NSInteger bgId = [ud integerForKey:@"few1n_menu_bg_id"];
+    CGFloat bgR = 0.055, bgG = 0.065, bgB = 0.10; // 0: Koyu Cam Lacivert
+    if (bgId == 1)      { bgR = 0.02; bgG = 0.02; bgB = 0.03; } // Saf Siyah (AMOLED)
+    else if (bgId == 2) { bgR = 0.16; bgG = 0.03; bgB = 0.05; } // Koyu Kirmizi
+    else if (bgId == 3) { bgR = 0.12; bgG = 0.04; bgB = 0.20; } // Koyu Mor
+    else if (bgId == 4) { bgR = 0.03; bgG = 0.14; bgB = 0.09; } // Zumrut Yesil
+    else if (bgId == 5) { bgR = 0.03; bgG = 0.11; bgB = 0.22; } // Okyanus Mavisi
+    else if (bgId == 6) { bgR = 0.17; bgG = 0.13; bgB = 0.03; } // Altin / Bronz
+    else if (bgId == 7) { bgR = 0.22; bgG = 0.24; bgB = 0.28; } // Buzlu Gri
+    else if (bgId == 99) {
+        bgR = [ud floatForKey:@"few1n_menu_bg_r"];
+        bgG = [ud floatForKey:@"few1n_menu_bg_g"];
+        bgB = [ud floatForKey:@"few1n_menu_bg_b"];
+    }
+
     UIColor *p1 = C_CYAN, *p2 = C_ACCENT;
-    UIColor *h1 = [UIColor colorWithRed:0.10 green:0.16 blue:0.30 alpha:1.0];
-    UIColor *h2 = [UIColor colorWithRed:0.05 green:0.07 blue:0.13 alpha:1.0];
+    UIColor *h1 = [UIColor colorWithRed:MIN(1.0, bgR+0.05) green:MIN(1.0, bgG+0.09) blue:MIN(1.0, bgB+0.18) alpha:MIN(1.0, menuAlpha+0.08)];
+    UIColor *h2 = [UIColor colorWithRed:bgR green:bgG blue:bgB alpha:menuAlpha];
     if (tid == 1) { // Kirmizi Spor
         p1 = [UIColor colorWithRed:1.0 green:0.20 blue:0.30 alpha:1.0];
         p2 = [UIColor colorWithRed:0.65 green:0.05 blue:0.15 alpha:1.0];
-        h1 = [UIColor colorWithRed:0.28 green:0.06 blue:0.10 alpha:1.0];
-        h2 = [UIColor colorWithRed:0.10 green:0.04 blue:0.06 alpha:1.0];
+        if (bgId == 0) {
+            h1 = [UIColor colorWithRed:0.28 green:0.06 blue:0.10 alpha:MIN(1.0, menuAlpha+0.08)];
+            h2 = [UIColor colorWithRed:0.10 green:0.04 blue:0.06 alpha:menuAlpha];
+        }
     } else if (tid == 2) { // Altin VIP
         p1 = [UIColor colorWithRed:1.0 green:0.80 blue:0.18 alpha:1.0];
         p2 = [UIColor colorWithRed:0.78 green:0.48 blue:0.05 alpha:1.0];
-        h1 = [UIColor colorWithRed:0.26 green:0.20 blue:0.06 alpha:1.0];
-        h2 = [UIColor colorWithRed:0.10 green:0.08 blue:0.04 alpha:1.0];
+        if (bgId == 0) {
+            h1 = [UIColor colorWithRed:0.26 green:0.20 blue:0.06 alpha:MIN(1.0, menuAlpha+0.08)];
+            h2 = [UIColor colorWithRed:0.10 green:0.08 blue:0.04 alpha:menuAlpha];
+        }
     } else if (tid == 3) { // Neon Mor
         p1 = [UIColor colorWithRed:0.78 green:0.30 blue:1.0 alpha:1.0];
         p2 = [UIColor colorWithRed:0.42 green:0.10 blue:0.85 alpha:1.0];
-        h1 = [UIColor colorWithRed:0.20 green:0.08 blue:0.30 alpha:1.0];
-        h2 = [UIColor colorWithRed:0.08 green:0.04 blue:0.14 alpha:1.0];
+        if (bgId == 0) {
+            h1 = [UIColor colorWithRed:0.20 green:0.08 blue:0.30 alpha:MIN(1.0, menuAlpha+0.08)];
+            h2 = [UIColor colorWithRed:0.08 green:0.04 blue:0.14 alpha:menuAlpha];
+        }
     } else if (tid == 4) { // Mat Siyah
         p1 = [UIColor colorWithWhite:0.32 alpha:1.0];
         p2 = [UIColor colorWithWhite:0.14 alpha:1.0];
-        h1 = [UIColor colorWithWhite:0.12 alpha:1.0];
-        h2 = [UIColor colorWithWhite:0.06 alpha:1.0];
+        if (bgId == 0) {
+            h1 = [UIColor colorWithWhite:0.12 alpha:MIN(1.0, menuAlpha+0.08)];
+            h2 = [UIColor colorWithWhite:0.06 alpha:menuAlpha];
+        }
     }
     if (self.fab) {
         self.fab.alpha = fabAlpha;
@@ -12322,9 +12362,14 @@ static BOOL g_favDidMove = NO;
         }
     }
     if (self.panel) {
-        self.panel.layer.borderColor = [p1 colorWithAlphaComponent:0.40].CGColor;
+        self.panel.backgroundColor = [UIColor colorWithRed:bgR green:bgG blue:bgB alpha:menuAlpha];
+        self.panel.layer.borderColor = [p1 colorWithAlphaComponent:0.45].CGColor;
+        if (self.quickBar) {
+            self.quickBar.backgroundColor = [UIColor colorWithRed:bgR*0.85 green:bgG*0.85 blue:bgB*0.85 alpha:MIN(1.0, menuAlpha+0.06)];
+        }
         UIView *hdr = [self.panel viewWithTag:9200];
         if (hdr) {
+            hdr.backgroundColor = [UIColor colorWithRed:bgR green:bgG blue:bgB alpha:MIN(1.0, menuAlpha+0.08)];
             for (CALayer *ly in hdr.layer.sublayers) {
                 if ([ly.name isEqualToString:@"few1n_hgrad"] && [ly isKindOfClass:[CAGradientLayer class]]) {
                     ((CAGradientLayer*)ly).colors = @[(id)h1.CGColor, (id)h2.CGColor];
@@ -12333,7 +12378,160 @@ static BOOL g_favDidMove = NO;
                 }
             }
         }
+        if (!self.panel.hidden) {
+            CGFloat sc = [self currentMenuScale];
+            self.panel.transform = CGAffineTransformMakeScale(sc, sc);
+        }
     }
+}
+
+- (void)pickMenuOpacity {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"👁️ Menü Şeffaflığı"
+        message:@"Mod menünün arka plan şeffaflığını seç:" preferredStyle:UIAlertControllerStyleActionSheet];
+    if (ac.popoverPresentationController) {
+        ac.popoverPresentationController.sourceView = self.panel;
+        ac.popoverPresentationController.sourceRect = CGRectMake(self.panel.bounds.size.width/2, 120, 1, 1);
+    }
+    NSArray *presets = @[
+        @[@"💧 Ultra Saydam (%25)", @(0.25f)],
+        @[@"🪟 Çok Saydam (%40)",   @(0.40f)],
+        @[@"✨ Saydam Cam (%55)",   @(0.55f)],
+        @[@"🌫️ Dengeli (%70)",      @(0.70f)],
+        @[@"🌑 Koyu (%85)",         @(0.85f)],
+        @[@"🧱 Tam Opak (%100)",    @(1.00f)]
+    ];
+    for (NSArray *p in presets) {
+        NSString *t = p[0]; float val = [p[1] floatValue];
+        [ac addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [[NSUserDefaults standardUserDefaults] setFloat:val forKey:@"few1n_menu_alpha"];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            [self applySavedMenuTheme];
+            [self showToast:[NSString stringWithFormat:@"👁️ Şeffaflık: %%%d", (int)roundf(val * 100.0f)]];
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:@"✏️ Özel Yüzde Gir (20 – 100)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        UIAlertController *inAc = [UIAlertController alertControllerWithTitle:@"👁️ Özel Şeffaflık"
+            message:@"20 (çok saydam) ile 100 (tam opak) arasında sayı yaz:" preferredStyle:UIAlertControllerStyleAlert];
+        [inAc addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+            tf.keyboardType = UIKeyboardTypeNumberPad;
+            tf.placeholder = @"Örn: 50";
+        }];
+        [inAc addAction:[UIAlertAction actionWithTitle:@"Uygula" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a2) {
+            int pct = inAc.textFields.firstObject.text.intValue;
+            if (pct < 20) pct = 20; if (pct > 100) pct = 100;
+            [[NSUserDefaults standardUserDefaults] setFloat:(pct / 100.0f) forKey:@"few1n_menu_alpha"];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            [self applySavedMenuTheme];
+            [self showToast:[NSString stringWithFormat:@"👁️ Şeffaflık: %%%d", pct]];
+        }]];
+        [inAc addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+        [self present:inAc];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:ac];
+}
+
+- (void)pickMenuBgColor {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"🖌️ Menü Arka Plan Rengi"
+        message:@"Menü arka plan rengini seç:" preferredStyle:UIAlertControllerStyleActionSheet];
+    if (ac.popoverPresentationController) {
+        ac.popoverPresentationController.sourceView = self.panel;
+        ac.popoverPresentationController.sourceRect = CGRectMake(self.panel.bounds.size.width/2, 120, 1, 1);
+    }
+    NSArray *bgs = @[
+        @"🌌 Koyu Cam Lacivert (Varsayılan)",
+        @"🖤 Saf Siyah (AMOLED)",
+        @"🔥 Koyu Kırmızı",
+        @"💜 Koyu Mor",
+        @"💚 Zümrüt Yeşil",
+        @"🌊 Okyanus Mavisi",
+        @"👑 Altın / Bronz",
+        @"🤍 Buzlu Gri"
+    ];
+    for (NSInteger i = 0; i < (NSInteger)bgs.count; i++) {
+        [ac addAction:[UIAlertAction actionWithTitle:bgs[i] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [[NSUserDefaults standardUserDefaults] setInteger:i forKey:@"few1n_menu_bg_id"];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            [self applySavedMenuTheme];
+            [self showToast:[NSString stringWithFormat:@"🖌️ Renk: %@", bgs[i]]];
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:@"✏️ Özel RGB Renk Gir (R,G,B)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        UIAlertController *inAc = [UIAlertController alertControllerWithTitle:@"🖌️ Özel Arka Plan Rengi"
+            message:@"0-255 arası R,G,B yaz (Örn: 20,0,45 veya 0,40,60):" preferredStyle:UIAlertControllerStyleAlert];
+        [inAc addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+            tf.placeholder = @"20,0,45";
+        }];
+        [inAc addAction:[UIAlertAction actionWithTitle:@"Uygula" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a2) {
+            NSArray *p = [inAc.textFields.firstObject.text componentsSeparatedByString:@","];
+            if (p.count == 3) {
+                float r = fminf(255.0f, fmaxf(0.0f, [p[0] floatValue])) / 255.0f;
+                float g = fminf(255.0f, fmaxf(0.0f, [p[1] floatValue])) / 255.0f;
+                float b = fminf(255.0f, fmaxf(0.0f, [p[2] floatValue])) / 255.0f;
+                NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+                [ud setInteger:99 forKey:@"few1n_menu_bg_id"];
+                [ud setFloat:r forKey:@"few1n_menu_bg_r"];
+                [ud setFloat:g forKey:@"few1n_menu_bg_g"];
+                [ud setFloat:b forKey:@"few1n_menu_bg_b"];
+                [ud synchronize];
+                [self applySavedMenuTheme];
+                [self showToast:@"🖌️ Özel arka plan rengi uygulandı!"];
+            }
+        }]];
+        [inAc addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+        [self present:inAc];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:ac];
+}
+
+- (void)pickMenuScale {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"📐 Menü Boyutu"
+        message:@"Mod menüyü büyüt veya küçült:" preferredStyle:UIAlertControllerStyleActionSheet];
+    if (ac.popoverPresentationController) {
+        ac.popoverPresentationController.sourceView = self.panel;
+        ac.popoverPresentationController.sourceRect = CGRectMake(self.panel.bounds.size.width/2, 120, 1, 1);
+    }
+    NSArray *sizes = @[
+        @[@"🔽 Çok Küçük (%75)",  @(0.75f)],
+        @[@"🔉 Küçük (%85)",      @(0.85f)],
+        @[@"⬜ Normal (%100)",    @(1.00f)],
+        @[@"🔊 Büyük (%112)",     @(1.12f)],
+        @[@"🔼 Dev Menü (%125)",  @(1.25f)]
+    ];
+    for (NSArray *s in sizes) {
+        NSString *t = s[0]; float val = [s[1] floatValue];
+        [ac addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [[NSUserDefaults standardUserDefaults] setFloat:val forKey:@"few1n_menu_scale"];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            [UIView animateWithDuration:0.2 animations:^{
+                [self applySavedMenuTheme];
+            }];
+            [self showToast:[NSString stringWithFormat:@"📐 Boyut: %%%d", (int)roundf(val * 100.0f)]];
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:@"✏️ Özel Boyut Gir (%60 – %140)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        UIAlertController *inAc = [UIAlertController alertControllerWithTitle:@"📐 Özel Menü Boyutu"
+            message:@"60 (en küçük) ile 140 (en büyük) arası yüzde yaz:" preferredStyle:UIAlertControllerStyleAlert];
+        [inAc addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+            tf.keyboardType = UIKeyboardTypeNumberPad;
+            tf.placeholder = @"Örn: 90";
+        }];
+        [inAc addAction:[UIAlertAction actionWithTitle:@"Uygula" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a2) {
+            int pct = inAc.textFields.firstObject.text.intValue;
+            if (pct < 60) pct = 60; if (pct > 140) pct = 140;
+            [[NSUserDefaults standardUserDefaults] setFloat:(pct / 100.0f) forKey:@"few1n_menu_scale"];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            [UIView animateWithDuration:0.2 animations:^{
+                [self applySavedMenuTheme];
+            }];
+            [self showToast:[NSString stringWithFormat:@"📐 Boyut: %%%d", pct]];
+        }]];
+        [inAc addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+        [self present:inAc];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"İptal" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:ac];
 }
 
 - (void)pickMenuTheme {
@@ -13869,13 +14067,17 @@ static BOOL g_favDidMove = NO;
     }
     if (self.panel.hidden) {
         [self refreshUI];
+        [self applySavedMenuTheme];
+        CGFloat sc = [self currentMenuScale];
+        self.panel.transform = CGAffineTransformMakeScale(sc * 0.88, sc * 0.88);
         self.panel.hidden = NO;
         [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.8 initialSpringVelocity:0.5 options:0 animations:^{
-            self.panel.alpha = 1; self.panel.transform = CGAffineTransformIdentity;
+            self.panel.alpha = 1; self.panel.transform = CGAffineTransformMakeScale(sc, sc);
         } completion:nil];
     } else {
+        CGFloat sc = [self currentMenuScale];
         [UIView animateWithDuration:0.2 animations:^{
-            self.panel.alpha = 0; self.panel.transform = CGAffineTransformMakeScale(0.9,0.9);
+            self.panel.alpha = 0; self.panel.transform = CGAffineTransformMakeScale(sc * 0.9, sc * 0.9);
         } completion:^(BOOL f){ self.panel.hidden = YES; }];
     }
 }
