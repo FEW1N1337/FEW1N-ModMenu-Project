@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.40 — 🗺️ TEK BUTON TÜRKÇE HARİTA MENÜSÜ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.41 — 🗺️ CANLI MAPLIST + TÜRKÇE TEK TIK HARİTA MENÜSÜ
 // ============================================================================
 
-FEW1N.setMeta("6.40", "🗺️ Tek Buton Türkçe Harita Seçim Menüsü (Otoyol/Çöl/Orman/Drift Yeri) + DeepL Pro Çeviri");
+FEW1N.setMeta("6.41", "🗺️ Canlı MapList + Türkçe Tek Tık Harita Menüsü (Sıfır 'Sahne Bulunamadı' Hatası)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -31,6 +31,7 @@ var g_trInFlight        = 0;
 var g_mapUnfreezeUntilMs = 0;
 var g_mapUnfreezeLastMs  = 0;
 var g_trMapMenuOpen      = false;
+var g_trMapItems         = [];
 var g_keepRoomTopOn  = false;
 var g_chromeOn       = false;
 var g_darkGlassOn    = false;
@@ -336,21 +337,22 @@ function rebuildOTAMenu() {
             })(i, g_sniperRooms[i]);
         }
     }
-    if (g_trMapMenuOpen && typeof kTurkishMapButtons !== "undefined") {
-        rawAddBtn("", "tr_map_close_list", "❌ Harita Menüsünü Kapat", "red", function () {
+    if (g_trMapMenuOpen) {
+        rawAddBtn("", "tr_map_close_list", "❌ Harita Menüsünü Kapat (" + g_trMapItems.length + " Harita)", "red", function () {
             g_trMapMenuOpen = false;
             rebuildOTAMenu();
         });
-        for (var m = 0; m < kTurkishMapButtons.length; m++) {
-            (function (cfg) {
-                rawAddBtn("", cfg[0], cfg[3], cfg[4], function () {
+        for (var m = 0; m < g_trMapItems.length; m++) {
+            (function (item, k) {
+                var btnTitle = item.tr + "  (#" + item.idx + ")";
+                rawAddBtn("", "tr_map_live_" + k, btnTitle, item.color || "gold", function () {
                     g_trMapMenuOpen = false;
                     rebuildOTAMenu();
-                    loadTurkishMapButton(cfg[1], cfg[2], cfg[3]);
+                    loadMapIdxTr(item.idx, item.tr + " [" + item.raw + "]");
                 });
-            })(kTurkishMapButtons[m]);
+            })(g_trMapItems[m], m);
         }
-        rawAddBtn("", "tr_map_all_num", "📋 Tüm Sahneler (Numara ile)", "white", function () {
+        rawAddBtn("", "tr_map_all_num", "🔢 Elle Harita Numarası Yaz (0-60)", "white", function () {
             g_trMapMenuOpen = false;
             rebuildOTAMenu();
             openAllMapsPromptTr();
@@ -1409,124 +1411,95 @@ function loadMapIdxTr(idx, labelTr) {
     FEW1N.alert("🗺️ Harita Yükleniyor!", labelTr + " (#" + idx + ")\n\nMaster sensen odadaki herkes birkaç saniye içinde yeni haritaya geçer.");
 }
 
-var kMapCatRe = {
-    "highway": /highway|freeway|autobahn|motorway/i,
-    "desert":  /desert|canyon|sand/i,
-    "forest":  /forest|wood|jungle/i,
-    "drift":   /drift|place|track|parking/i
-};
-var kWeatherRe = {
-    "foggy":   /fog|foggy|mist/i,
-    "rainy":   /rain|rainy|wet|storm/i,
-    "sunset":  /sunset|evening|dusk|pink/i,
-    "night":   /night|midnight|dark/i,
-    "sunrise": /sunrise|dawn|morning/i,
-    "day":     /day|sunny|clear|noon/i
-};
-var kAnySpecialWeatherRe = /fog|foggy|mist|rain|rainy|wet|storm|sunset|evening|dusk|pink|night|midnight|dark|sunrise|dawn|morning|snow|winter/i;
+function mapColorForRaw(raw) {
+    var low = String(raw || "").toLowerCase();
+    if (/highway|freeway|autobahn|motorway/.test(low)) return "cyan";
+    if (/desert|canyon|sand/.test(low)) return "gold";
+    if (/forest|wood|jungle/.test(low)) return "green";
+    if (/drift|place|track|parking/.test(low)) return "red";
+    return "white";
+}
 
-function findSceneByMapAndWeather(scenes, mapKey, weatherKey) {
-    var mRe = kMapCatRe[mapKey];
-    var wRe = kWeatherRe[weatherKey];
-    if (!mRe) return null;
-    // 1) Birebir harita + hava eşleşmesi
-    for (var i = 0; i < scenes.length; i++) {
-        var s = scenes[i];
-        if (s.menu) continue;
-        if (mRe.test(s.raw) && wRe && wRe.test(s.raw)) return s;
+function readLiveMapListNames() {
+    var names = [];
+    try {
+        var ml = FEW1N.invoke("", "", "MapList", "gtp", []);
+        if (!ml || String(ml).indexOf("@0x") !== 0) return names;
+        var arr = FEW1N.readPtr ? FEW1N.readPtr(ml, 0x18) : "";
+        if (!arr || String(arr).indexOf("@0x") !== 0) return names;
+        var cnt = FEW1N.readInt ? FEW1N.readInt(arr, 0x18) : 0;
+        if (cnt <= 0 || cnt > 64) return names;
+        for (var i = 0; i < cnt; i++) {
+            var nm = FEW1N.readStr ? FEW1N.readStr(arr, 0x20 + i * 0x20) : "";
+            if (nm && nm.length > 0) names.push(nm);
+        }
+    } catch (e) {}
+    return names;
+}
+
+function getLiveMapsForMenu() {
+    var buildScenes = scanBuildScenesTr();
+    var byLow = {};
+    for (var b = 0; b < buildScenes.length; b++) {
+        byLow[buildScenes[b].raw.toLowerCase()] = buildScenes[b].idx;
     }
-    // 2) "Gündüz" (day) için sahne adında özel hava eki olmayan düz harita adını yakala (örn. "Desert", "Highway", "Forest")
-    if (weatherKey === "day") {
-        for (var j = 0; j < scenes.length; j++) {
-            var s2 = scenes[j];
-            if (s2.menu) continue;
-            if (mRe.test(s2.raw) && !kAnySpecialWeatherRe.test(s2.raw)) return s2;
+    var out = [];
+    var realNames = readLiveMapListNames();
+    if (realNames.length > 0) {
+        for (var i = 0; i < realNames.length; i++) {
+            var rn = realNames[i];
+            if (isInternalMenuScene(rn)) continue;
+            var low = rn.toLowerCase();
+            var idx = (byLow[low] !== undefined) ? byLow[low] : i;
+            out.push({ idx: idx, raw: rn, tr: translateMapNameTr(rn), color: mapColorForRaw(rn) });
         }
     }
-    return null;
+    if (out.length === 0) {
+        for (var j = 0; j < buildScenes.length; j++) {
+            var s = buildScenes[j];
+            if (s.menu) continue;
+            out.push({ idx: s.idx, raw: s.raw, tr: s.tr, color: mapColorForRaw(s.raw) });
+        }
+    }
+    return out;
 }
-
-function loadTurkishMapButton(mapKey, weatherKey, labelTr) {
-    if (!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", [])) {
-        FEW1N.alert("⚠️ Odada Değilsin", "Harita değiştirmek için önce bir odaya gir (kendi odanda Master iken).");
-        return;
-    }
-    var scenes = scanBuildScenesTr();
-    var match = findSceneByMapAndWeather(scenes, mapKey, weatherKey);
-    if (match) {
-        loadMapIdxTr(match.idx, labelTr + " [" + match.raw + "]");
-        return;
-    }
-    // Eşleşme bulunamazsa canlı sahne listesini göster ki eksik ismi anında görelim
-    var avail = [];
-    for (var i = 0; i < scenes.length; i++) {
-        if (!scenes[i].menu) avail.push(scenes[i].idx + ": " + scenes[i].raw);
-    }
-    FEW1N.alert("⚠️ Harita Sahnesi Bulunamadı", labelTr + " için birebir sahne adı bulunamadı.\n\nOyundaki sahneler:\n" + avail.join("\n"));
-}
-
-// Oyundaki birebir Türkçe harita & hava durumu tek tık butonları
-var kTurkishMapButtons = [
-    // 🛣️ OTOYOL (HIGHWAY)
-    ["tr_map_hw_fog",     "highway", "foggy",   "🛣️ Otoyol — 🌫️ Sisli",       "cyan"],
-    ["tr_map_hw_rain",    "highway", "rainy",   "🛣️ Otoyol — 🌧️ Yağmurlu",    "cyan"],
-    ["tr_map_hw_sunset",  "highway", "sunset",  "🛣️ Otoyol — 🌇 Gün Batımı",  "cyan"],
-    ["tr_map_hw_night",   "highway", "night",   "🛣️ Otoyol — 🌙 Gece",        "cyan"],
-    ["tr_map_hw_sunrise", "highway", "sunrise", "🛣️ Otoyol — 🌅 Gün Doğumu",  "cyan"],
-    ["tr_map_hw_day",     "highway", "day",     "🛣️ Otoyol — ☀️ Gündüz",      "cyan"],
-    // 🏜️ ÇÖL (DESERT)
-    ["tr_map_ds_day",     "desert",  "day",     "🏜️ Çöl — ☀️ Gündüz",         "gold"],
-    ["tr_map_ds_night",   "desert",  "night",   "🏜️ Çöl — 🌙 Gece",           "gold"],
-    ["tr_map_ds_sunset",  "desert",  "sunset",  "🏜️ Çöl — 🌇 Gün Batımı",     "gold"],
-    // 🌲 ORMAN (FOREST)
-    ["tr_map_fr_fog",     "forest",  "foggy",   "🌲 Orman — 🌫️ Sisli",        "green"],
-    ["tr_map_fr_night",   "forest",  "night",   "🌲 Orman — 🌙 Gece",         "green"],
-    ["tr_map_fr_sunrise", "forest",  "sunrise", "🌲 Orman — 🌅 Gün Doğumu",   "green"],
-    ["tr_map_fr_day",     "forest",  "day",     "🌲 Orman — ☀️ Gündüz",       "green"],
-    // 💨 DRİFT YERİ (DRIFT PLACE)
-    ["tr_map_dr_fog",     "drift",   "foggy",   "💨 Drift Yeri — 🌫️ Sisli",      "red"],
-    ["tr_map_dr_night",   "drift",   "night",   "💨 Drift Yeri — 🌙 Gece",       "red"],
-    ["tr_map_dr_sunrise", "drift",   "sunrise", "💨 Drift Yeri — 🌅 Gün Doğumu", "red"],
-    ["tr_map_dr_day",     "drift",   "day",     "💨 Drift Yeri — ☀️ Gündüz",     "red"]
-];
 
 function openAllMapsPromptTr() {
     if (!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", [])) {
         FEW1N.alert("⚠️ Odada Değilsin", "Harita değiştirmek için önce bir odaya gir (kendi odanda Master iken).");
         return;
     }
-    var scenes = scanBuildScenesTr();
+    var maps = getLiveMapsForMenu();
     var lines = [];
-    for (var i = 0; i < scenes.length; i++) {
-        var s = scenes[i];
-        if (s.menu) continue;
-        lines.push(s.idx + " = " + s.tr + "  [" + s.raw + "]");
-    }
-    if (lines.length === 0) {
-        for (var k = 0; k < scenes.length; k++) {
-            lines.push(scenes[k].idx + " = " + scenes[k].tr + "  [" + scenes[k].raw + "]");
-        }
+    for (var i = 0; i < maps.length; i++) {
+        lines.push(maps[i].idx + " = " + maps[i].tr + "  [" + maps[i].raw + "]");
     }
     var msg = "Harita numarasını yaz (Master iken herkeste değişir):\n\n" + lines.join("\n");
-    FEW1N.prompt("🗺️ Tüm Haritalar", msg, "Numara yaz (örn: 2)", "", function (txt) {
+    FEW1N.prompt("🔢 Elle Harita Numarası", msg, "Numara yaz (örn: 2)", "", function (txt) {
         var n = parseInt(String(txt || "").trim(), 10);
         if (isNaN(n) || n < 0 || n > 79) {
-            FEW1N.alert("⚠️ Hatalı Numara", "Listedeki harita numaralarından birini yaz.");
+            FEW1N.alert("⚠️ Hatalı Numara", "0-79 arasında bir numara yaz.");
             return;
         }
         var found = null;
-        for (var m = 0; m < scenes.length; m++) {
-            if (scenes[m].idx === n) { found = scenes[m]; break; }
+        for (var m = 0; m < maps.length; m++) {
+            if (maps[m].idx === n) { found = maps[m]; break; }
         }
         var lbl = found ? (found.tr + " [" + found.raw + "]") : ("Harita #" + n);
         loadMapIdxTr(n, lbl);
     });
 }
 
-// ODA sekmesinde SADECE TEK BUTON — basınca menü tepesinde 17 Türkçe harita butonu açılır!
+// ODA sekmesinde SADECE TEK BUTON — basınca oyundaki GERÇEK haritaları canlı okuyup Türkçe buton olarak açar!
 addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Tek Tık Menü)", "gold", function () {
-    g_trMapMenuOpen = !g_trMapMenuOpen;
-    if (g_trMapMenuOpen) g_sniperMenuOpen = false;
+    if (g_trMapMenuOpen) {
+        g_trMapMenuOpen = false;
+        rebuildOTAMenu();
+        return;
+    }
+    g_trMapItems = getLiveMapsForMenu();
+    g_trMapMenuOpen = true;
+    g_sniperMenuOpen = false;
     rebuildOTAMenu();
 });
 
