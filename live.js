@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.42 — 🗺️ ANINDA ÇOK OYUNCULU HARİTA SENKRONU (TAKILMA FIX)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.43 — 🗺️ KESİN ÇOK OYUNCULU HARİTA SENKRONU (MASTER BEKLE + STARTLOADING FIX)
 // ============================================================================
 
-FEW1N.setMeta("6.42", "🗺️ Çok Oyunculu Odada Harita Değişimi Takılma Fix (SendAllOutgoingCommands + curScn)");
+FEW1N.setMeta("6.43", "🗺️ Çok Oyunculu Harita Fix: Master Onayı Bekle + LoadLevel Flush + startLoading Kapatıcı");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -30,6 +30,7 @@ var g_trCache           = {};
 var g_trInFlight        = 0;
 var g_mapUnfreezeUntilMs = 0;
 var g_mapUnfreezeLastMs  = 0;
+var g_pendingMapLoad     = null;
 var g_trMapMenuOpen      = false;
 var g_trMapItems         = [];
 var g_keepRoomTopOn  = false;
@@ -95,7 +96,7 @@ function hasAnyActiveLiveJob() {
     if (g_antiKickOtaOn || g_rainbowPaintOn || g_policePaintOn || g_autoTrOn || g_autoOutTrOn ||
         g_keepRoomTopOn || g_turboRoomOn || g_sniperOn || g_joinTestRoom !== "" ||
         g_joinLeaveWait > 0 || g_joinRestoreTick > 0 || g_otaOrbitMode > 0 ||
-        g_mapUnfreezeUntilMs > 0) return true;
+        g_mapUnfreezeUntilMs > 0 || g_pendingMapLoad !== null) return true;
     if (g_autoBanVkOn) {
         var b = (typeof loadPermBans === "function") ? loadPermBans() : [];
         if (b && b.length > 0) return true;
@@ -1375,17 +1376,58 @@ function stepMapUnfreeze() {
         syncLiveTickActive();
         return;
     }
-    if (now - g_mapUnfreezeLastMs < 900) return;
+    if (now - g_mapUnfreezeLastMs < 850) return;
     g_mapUnfreezeLastMs = now;
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "NewSceneLoaded", []); } catch (e) {}
+    // 1) HR_LoadingScreen overlay kapat
     try {
         var ls = FEW1N.invoke("", "", "HR_LoadingScreen", "ejg", []);
         if (ls && String(ls).indexOf("@0x") === 0) {
             FEW1N.invoke(ls, "", "HR_LoadingScreen", "SetState", [false]);
         }
     } catch (e) {}
+    // 2) HR_GamePlayHandler.startLoading (CanvasGroup @ 0x48) 'Bağlanıyor' perdesini doğrudan kapat!
+    try {
+        var gp = FEW1N.invoke("", "", "HR_GamePlayHandler", "eic", []);
+        if (gp && String(gp).indexOf("@0x") === 0 && FEW1N.readPtr) {
+            var sl = FEW1N.readPtr(gp, 0x48);
+            if (sl && String(sl).indexOf("@0x") === 0) {
+                FEW1N.invoke(sl, "UnityEngine", "CanvasGroup", "set_alpha", [0.0]);
+                FEW1N.invoke(sl, "UnityEngine", "CanvasGroup", "set_blocksRaycasts", [false]);
+                FEW1N.invoke(sl, "UnityEngine", "CanvasGroup", "set_interactable", [false]);
+            }
+        }
+    } catch (e) {}
+}
+
+function executeConfirmedMapLoad(idx, labelTr) {
+    // curScn'i LoadLevel ÖNCESİNDE yazma! PUN2 SetLevelInPropsIfSynced(idx) curScn'in kendisi
+    // değiştiğini görsün ve tüm odaya OnRoomPropertiesUpdate yayınlasın!
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_AutomaticallySyncScene", [true]); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LoadLevel", [idx]); } catch (e) {}
+    // Giden UDP kuyruğunu ANINDA sunucuya bas — başka oyuncular varken paketin tamponda kalmasını engeller!
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+
+    g_mapUnfreezeUntilMs = Date.now() + 8000;
+    g_mapUnfreezeLastMs = Date.now() + 250;
+    syncLiveTickActive();
+    FEW1N.log("🗺️ [TR Harita] MASTER ONAYLI LoadLevel(#" + idx + ") + Flush: " + labelTr);
+}
+
+function stepPendingMapLoad() {
+    if (!g_pendingMapLoad) return;
+    var p = g_pendingMapLoad;
+    var now = Date.now();
+    var isMaster = false;
+    try { isMaster = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsMasterClient", []); } catch (e) {}
+    if (isMaster || now >= p.deadlineMs) {
+        g_pendingMapLoad = null;
+        executeConfirmedMapLoad(p.idx, p.labelTr);
+    }
 }
 
 function loadMapIdxTr(idx, labelTr) {
@@ -1396,6 +1438,7 @@ function loadMapIdxTr(idx, labelTr) {
     var isMaster = false;
     try { isMaster = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsMasterClient", []); } catch (e) {}
     if (!isMaster) {
+        // Master değilsek ÖNCE Master isteğini sunucuya gönderip ONAY GELMESİNİ BEKLE (0ms'de LoadLevel atma!)
         try {
             var lp = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_LocalPlayer", []);
             if (lp && String(lp).indexOf("@0x") === 0) {
@@ -1403,21 +1446,14 @@ function loadMapIdxTr(idx, labelTr) {
                 FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []);
             }
         } catch (e) {}
+        g_pendingMapLoad = { idx: idx, labelTr: labelTr, deadlineMs: Date.now() + 1200 };
+        syncLiveTickActive();
+        FEW1N.log("👑 [TR Harita] Master onayı bekleniyor -> #" + idx + " " + labelTr);
+        FEW1N.alert("🗺️ Master Onayı Alınıyor...", labelTr + " (#" + idx + ")\n\nÖnce sunucudan Master yetkisi alınıp hemen ardından harita herkeste değiştirilecek (~1 sn).");
+        return;
     }
-    // 1) Otomatik sahne senkronunu aç + curScn oda özelliğini doğrudan yayınla
-    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_AutomaticallySyncScene", [true]); } catch (e) {}
-    try { if (FEW1N.setRoomProp) FEW1N.setRoomProp("curScn", idx, false); } catch (e) {}
-    // 2) Sahneyi yükle ve kuyruğu ANINDA sunucuya bas (başka oyuncular varken 'Bağlanıyor'da takılmasını önler!)
-    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LoadLevel", [idx]); } catch (e) {}
-    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
-    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
-    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
-
-    g_mapUnfreezeUntilMs = Date.now() + 7500;
-    g_mapUnfreezeLastMs = Date.now() + 200;
-    syncLiveTickActive();
-    FEW1N.log("🗺️ [TR Harita] #" + idx + " yükleniyor + SendAllOutgoingCommands basıldı: " + labelTr);
-    FEW1N.alert("🗺️ Harita Yükleniyor!", labelTr + " (#" + idx + ")\n\nSenkron paketi anında sunucuya gönderildi — odadaki herkesle birlikte yeni haritaya geçiliyor.");
+    executeConfirmedMapLoad(idx, labelTr);
+    FEW1N.alert("🗺️ Harita Yükleniyor!", labelTr + " (#" + idx + ")\n\nMaster yetkisi doğrulandı — senkron paketi anında sunucuya basıldı.");
 }
 
 function mapColorForRaw(raw) {
@@ -1514,6 +1550,7 @@ addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Tek Tık Menü
 
 if (FEW1N.onTick) {
     FEW1N.onTick(function () {
+        if (g_pendingMapLoad) stepPendingMapLoad();
         if (g_mapUnfreezeUntilMs > 0) stepMapUnfreeze();
         if (!g_turboRoomOn) return;
         stepTurboRoom();
