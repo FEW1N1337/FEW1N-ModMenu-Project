@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.43 — 🗺️ KESİN ÇOK OYUNCULU HARİTA SENKRONU (MASTER BEKLE + STARTLOADING FIX)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.44 — 🗺️ FULL HARİTA SENKRONU (+ TELEPORTANDOPENRPC)
 // ============================================================================
 
-FEW1N.setMeta("6.43", "🗺️ Çok Oyunculu Harita Fix: Master Onayı Bekle + LoadLevel Flush + startLoading Kapatıcı");
+FEW1N.setMeta("6.44", "🗺️ Çok Oyunculu Harita Fix + Oto TeleportAndOpenRPC + startLoading Kapatıcı");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -30,6 +30,7 @@ var g_trCache           = {};
 var g_trInFlight        = 0;
 var g_mapUnfreezeUntilMs = 0;
 var g_mapUnfreezeLastMs  = 0;
+var g_mapSentOpenRpc     = false;
 var g_pendingMapLoad     = null;
 var g_trMapMenuOpen      = false;
 var g_trMapItems         = [];
@@ -1400,6 +1401,19 @@ function stepMapUnfreeze() {
             }
         }
     } catch (e) {}
+    // 3) ~2sn sonra odadaki HERKESE TeleportAndOpenRPC yolla (geçiş perdesini herkes için açar!)
+    if (!g_mapSentOpenRpc && (g_mapUnfreezeUntilMs - now) <= 5800) {
+        try {
+            var phList = FEW1N.findObjects ? FEW1N.findObjects("", "HR_PhotonHandler") : [];
+            if (phList && phList.length > 0 && FEW1N.sendRPC) {
+                if (FEW1N.sendRPC(phList[0], "TeleportAndOpenRPC", 0, [])) {
+                    g_mapSentOpenRpc = true;
+                    FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []);
+                    FEW1N.log("🚪 [TR Harita] TeleportAndOpenRPC (HERKESTE) yollandı!");
+                }
+            }
+        } catch (e) {}
+    }
 }
 
 function executeConfirmedMapLoad(idx, labelTr) {
@@ -1412,6 +1426,7 @@ function executeConfirmedMapLoad(idx, labelTr) {
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
 
+    g_mapSentOpenRpc = false;
     g_mapUnfreezeUntilMs = Date.now() + 8000;
     g_mapUnfreezeLastMs = Date.now() + 250;
     syncLiveTickActive();
