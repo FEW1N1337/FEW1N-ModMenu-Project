@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.37 — 🗺️ TÜRKÇE HARİTA DEĞİŞTİRİCİ (TRAFİK & HAVA) + PRO ÇEVİRİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.38 — 🗺️ TEK TIK TÜRKÇE HARİTA BUTONLARI (OYUNDAKİ GİBİ)
 // ============================================================================
 
-FEW1N.setMeta("6.37", "🗺️ Türkçe Harita Değiştirici (Trafik/Hava/Gece) + Geniş/Çok Satırlı Oda + DeepL Pro Çeviri");
+FEW1N.setMeta("6.38", "🗺️ Tek Tık Türkçe Harita Butonları (Otoyol/Çöl/Orman/Drift Yeri + Hava) + DeepL Pro Çeviri");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1275,7 +1275,7 @@ addBtnIn("ODA", "ota_styled_room_create", "🏛️ Geniş / Çok Satırlı Özel
 });
 
 // ============================================================================
-// 🗺️ TÜRKÇE HARİTA DEĞİŞTİRİCİ (v6.37 — Trafik / Hava / Zaman Açıklamalı)
+// 🗺️ TEK TIK TÜRKÇE HARİTA BUTONLARI (v6.38 — Oyundaki Birebir Türkçe İsimler)
 // ============================================================================
 function translateMapNameTr(raw) {
     var src = String(raw || "").trim();
@@ -1283,51 +1283,35 @@ function translateMapNameTr(raw) {
     var low = src.toLowerCase();
     var parts = [];
 
-    // 1) Harita / Mekan türü
+    // 1) Harita / Mekan türü (Oyundaki birebir Türkçe adlar)
     if (/highway|freeway|autobahn|motorway|expressway/.test(low)) parts.push("🛣️ Otoyol");
-    else if (/downtown|city|town|urban|metro/.test(low)) parts.push("🏙️ Şehir");
     else if (/desert|canyon|sand|sahara/.test(low)) parts.push("🏜️ Çöl");
-    else if (/port|harbor|harbour|dock|ship/.test(low)) parts.push("⚓ Liman");
-    else if (/offroad|off_road|off-road|dirt|mud|rally/.test(low)) parts.push("⛰️ Arazi (Offroad)");
     else if (/forest|wood|jungle|pine/.test(low)) parts.push("🌲 Orman");
-    else if (/drift/.test(low)) parts.push("💨 Drift Alanı");
+    else if (/drift|place/.test(low)) parts.push("💨 Drift Yeri");
+    else if (/downtown|city|town|urban|metro/.test(low)) parts.push("🏙️ Şehir");
+    else if (/port|harbor|harbour|dock|ship/.test(low)) parts.push("⚓ Liman");
+    else if (/offroad|off_road|off-road|dirt|mud|rally/.test(low)) parts.push("⛰️ Arazi");
     else if (/track|circuit|race|speedway|arena/.test(low)) parts.push("🏁 Yarış Pisti");
     else if (/airport|runway|airfield/.test(low)) parts.push("✈️ Havalimanı");
     else if (/mountain|touge|hill|alpine|peak|pass/.test(low)) parts.push("🏔️ Dağ Yolu");
-    else if (/bridge|viaduct/.test(low)) parts.push("🌉 Köprü");
-    else if (/village|suburb|country|rural|farm/.test(low)) parts.push("🏡 Köy / Kasaba");
-    else if (/parking|garage/.test(low)) parts.push("🅿️ Otopark / Garaj");
-    else if (/island|beach|coast|sea|ocean|bay/.test(low)) parts.push("🏝️ Sahil / Ada");
-    else if (/tunnel|underground/.test(low)) parts.push("🚇 Tünel");
-    else if (/stunt|parkour|ramp/.test(low)) parts.push("🎢 Stunt / Parkur");
-    else if (/valley|lake|river/.test(low)) parts.push("🏞️ Vadi / Göl");
     else if (/lobby|menu|main|boot|init|splash|load/.test(low)) parts.push("🏠 Menü / Lobi");
     else parts.push("🗺️ " + src);
 
-    // 2) Zaman & Hava durumu
-    if (/night|midnight|dark/.test(low)) parts.push("🌙 Gece");
-    else if (/sunset|evening|dusk|twilight/.test(low)) parts.push("🌇 Gün Batımı");
-    else if (/dawn|morning|sunrise/.test(low)) parts.push("🌅 Sabah");
+    // 2) Zaman & Hava durumu (Oyundaki birebir Türkçe adlar)
+    if (/fog|foggy|mist/.test(low)) parts.push("🌫️ Sisli");
+    else if (/rain|rainy|wet|storm|thunder/.test(low)) parts.push("🌧️ Yağmurlu");
+    else if (/sunset|evening|dusk|twilight|pink/.test(low)) parts.push("🌇 Gün Batımı");
+    else if (/sunrise|dawn|morning/.test(low)) parts.push("🌅 Gün Doğumu");
+    else if (/night|midnight|dark/.test(low)) parts.push("🌙 Gece");
+    else if (/snow|winter|ice|icy/.test(low)) parts.push("❄️ Karlı");
     else if (/day|sunny|noon|clear/.test(low)) parts.push("☀️ Gündüz");
-
-    if (/rain|rainy|wet|storm|thunder/.test(low)) parts.push("🌧️ Yağmurlu");
-    else if (/snow|winter|ice|icy|blizzard/.test(low)) parts.push("❄️ Karlı");
-    else if (/fog|foggy|mist/.test(low)) parts.push("🌫️ Sisli");
-    else if (/cloud|overcast/.test(low)) parts.push("☁️ Bulutlu");
-    else if (/autumn|fall/.test(low)) parts.push("🍂 Sonbahar");
 
     // 3) Trafik & Sürüş modu
     if (/no[_ -]?traffic|notraffic|empty/.test(low)) parts.push("🚫 Trafiksiz");
     else if (/traffic|traf/.test(low)) parts.push("🚦 Trafikli");
 
-    if (/two[_ -]?way|2[_ -]?way/.test(low)) parts.push("↔️ Çift Yön");
-    else if (/one[_ -]?way|1[_ -]?way/.test(low)) parts.push("➡️ Tek Yön");
-
-    if (/free[_ -]?roam|freeroam/.test(low)) parts.push("🚗 Serbest");
-
-    // Sonda harita numarası varsa koru (örn. City2, Highway 3)
     var numM = src.match(/(?:^|[^0-9])([2-9])$/);
-    var out = parts.join(" · ");
+    var out = parts.join(" — ");
     if (numM && out.indexOf(numM[1]) === -1) out += " " + numM[1];
     return out;
 }
@@ -1352,7 +1336,6 @@ function scanBuildScenesTr() {
         list.push({ idx: i, raw: base, tr: translateMapNameTr(base), menu: isInternalMenuScene(base) });
     }
     if (list.length === 0) {
-        // Yedek sabit liste (SceneUtility henüz hazır değilse)
         var fb = ["Track", "City", "Highway", "Desert", "Port", "Offroad", "Forest", "City Night"];
         for (var j = 0; j < fb.length; j++) {
             list.push({ idx: j, raw: fb[j], tr: translateMapNameTr(fb[j]), menu: false });
@@ -1386,7 +1369,6 @@ function loadMapIdxTr(idx, labelTr) {
         FEW1N.alert("⚠️ Odada Değilsin", "Harita değiştirmek için önce bir odada (tercihen kendi kurduğun odada Master iken) olmalısın.");
         return;
     }
-    // Master değilsek önce master talep et
     var isMaster = false;
     try { isMaster = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsMasterClient", []); } catch (e) {}
     if (!isMaster) {
@@ -1399,7 +1381,6 @@ function loadMapIdxTr(idx, labelTr) {
     }
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_AutomaticallySyncScene", [true]); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LoadLevel", [idx]); } catch (e) {}
-    // 'Bağlanıyor' ekranı takılmaması için 7sn boyunca NewSceneLoaded + LoadingScreen kapatma
     g_mapUnfreezeUntilMs = Date.now() + 7000;
     g_mapUnfreezeLastMs = Date.now() + 300;
     syncLiveTickActive();
@@ -1407,7 +1388,96 @@ function loadMapIdxTr(idx, labelTr) {
     FEW1N.alert("🗺️ Harita Yükleniyor!", labelTr + " (#" + idx + ")\n\nMaster sensen odadaki herkes birkaç saniye içinde yeni haritaya geçer.");
 }
 
-addBtnIn("ODA", "ota_tr_map_picker", "🗺️ Türkçe Harita Değiştir (Trafik & Hava)", "gold", function () {
+var kMapCatRe = {
+    "highway": /highway|freeway|autobahn|motorway/i,
+    "desert":  /desert|canyon|sand/i,
+    "forest":  /forest|wood|jungle/i,
+    "drift":   /drift|place|track|parking/i
+};
+var kWeatherRe = {
+    "foggy":   /fog|foggy|mist/i,
+    "rainy":   /rain|rainy|wet|storm/i,
+    "sunset":  /sunset|evening|dusk|pink/i,
+    "night":   /night|midnight|dark/i,
+    "sunrise": /sunrise|dawn|morning/i,
+    "day":     /day|sunny|clear|noon/i
+};
+var kAnySpecialWeatherRe = /fog|foggy|mist|rain|rainy|wet|storm|sunset|evening|dusk|pink|night|midnight|dark|sunrise|dawn|morning|snow|winter/i;
+
+function findSceneByMapAndWeather(scenes, mapKey, weatherKey) {
+    var mRe = kMapCatRe[mapKey];
+    var wRe = kWeatherRe[weatherKey];
+    if (!mRe) return null;
+    // 1) Birebir harita + hava eşleşmesi
+    for (var i = 0; i < scenes.length; i++) {
+        var s = scenes[i];
+        if (s.menu) continue;
+        if (mRe.test(s.raw) && wRe && wRe.test(s.raw)) return s;
+    }
+    // 2) "Gündüz" (day) için sahne adında özel hava eki olmayan düz harita adını yakala (örn. "Desert", "Highway", "Forest")
+    if (weatherKey === "day") {
+        for (var j = 0; j < scenes.length; j++) {
+            var s2 = scenes[j];
+            if (s2.menu) continue;
+            if (mRe.test(s2.raw) && !kAnySpecialWeatherRe.test(s2.raw)) return s2;
+        }
+    }
+    return null;
+}
+
+function loadTurkishMapButton(mapKey, weatherKey, labelTr) {
+    if (!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", [])) {
+        FEW1N.alert("⚠️ Odada Değilsin", "Harita değiştirmek için önce bir odaya gir (kendi odanda Master iken).");
+        return;
+    }
+    var scenes = scanBuildScenesTr();
+    var match = findSceneByMapAndWeather(scenes, mapKey, weatherKey);
+    if (match) {
+        loadMapIdxTr(match.idx, labelTr + " [" + match.raw + "]");
+        return;
+    }
+    // Eşleşme bulunamazsa canlı sahne listesini göster ki eksik ismi anında görelim
+    var avail = [];
+    for (var i = 0; i < scenes.length; i++) {
+        if (!scenes[i].menu) avail.push(scenes[i].idx + ": " + scenes[i].raw);
+    }
+    FEW1N.alert("⚠️ Harita Sahnesi Bulunamadı", labelTr + " için birebir sahne adı bulunamadı.\n\nOyundaki sahneler:\n" + avail.join("\n"));
+}
+
+// Oyundaki birebir Türkçe harita & hava durumu tek tık butonları
+var kTurkishMapButtons = [
+    // 🛣️ OTOYOL (HIGHWAY)
+    ["tr_map_hw_fog",     "highway", "foggy",   "🛣️ Otoyol — 🌫️ Sisli",       "cyan"],
+    ["tr_map_hw_rain",    "highway", "rainy",   "🛣️ Otoyol — 🌧️ Yağmurlu",    "cyan"],
+    ["tr_map_hw_sunset",  "highway", "sunset",  "🛣️ Otoyol — 🌇 Gün Batımı",  "cyan"],
+    ["tr_map_hw_night",   "highway", "night",   "🛣️ Otoyol — 🌙 Gece",        "cyan"],
+    ["tr_map_hw_sunrise", "highway", "sunrise", "🛣️ Otoyol — 🌅 Gün Doğumu",  "cyan"],
+    ["tr_map_hw_day",     "highway", "day",     "🛣️ Otoyol — ☀️ Gündüz",      "cyan"],
+    // 🏜️ ÇÖL (DESERT)
+    ["tr_map_ds_day",     "desert",  "day",     "🏜️ Çöl — ☀️ Gündüz",         "gold"],
+    ["tr_map_ds_night",   "desert",  "night",   "🏜️ Çöl — 🌙 Gece",           "gold"],
+    ["tr_map_ds_sunset",  "desert",  "sunset",  "🏜️ Çöl — 🌇 Gün Batımı",     "gold"],
+    // 🌲 ORMAN (FOREST)
+    ["tr_map_fr_fog",     "forest",  "foggy",   "🌲 Orman — 🌫️ Sisli",        "green"],
+    ["tr_map_fr_night",   "forest",  "night",   "🌲 Orman — 🌙 Gece",         "green"],
+    ["tr_map_fr_sunrise", "forest",  "sunrise", "🌲 Orman — 🌅 Gün Doğumu",   "green"],
+    ["tr_map_fr_day",     "forest",  "day",     "🌲 Orman — ☀️ Gündüz",       "green"],
+    // 💨 DRİFT YERİ (DRIFT PLACE)
+    ["tr_map_dr_fog",     "drift",   "foggy",   "💨 Drift Yeri — 🌫️ Sisli",      "red"],
+    ["tr_map_dr_night",   "drift",   "night",   "💨 Drift Yeri — 🌙 Gece",       "red"],
+    ["tr_map_dr_sunrise", "drift",   "sunrise", "💨 Drift Yeri — 🌅 Gün Doğumu", "red"],
+    ["tr_map_dr_day",     "drift",   "day",     "💨 Drift Yeri — ☀️ Gündüz",     "red"]
+];
+
+for (var mbIdx = 0; mbIdx < kTurkishMapButtons.length; mbIdx++) {
+    (function (cfg) {
+        addBtnIn("ODA", cfg[0], cfg[3], cfg[4], function () {
+            loadTurkishMapButton(cfg[1], cfg[2], cfg[3]);
+        });
+    })(kTurkishMapButtons[mbIdx]);
+}
+
+addBtnIn("ODA", "ota_tr_map_picker", "🗺️ Tüm Haritalar (Canlı Liste / Numara)", "white", function () {
     if (!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", [])) {
         FEW1N.alert("⚠️ Odada Değilsin", "Harita değiştirmek için önce bir odaya gir (kendi odanda Master iken).");
         return;
@@ -1425,7 +1495,7 @@ addBtnIn("ODA", "ota_tr_map_picker", "🗺️ Türkçe Harita Değiştir (Trafik
         }
     }
     var msg = "Harita numarasını yaz (Master iken herkeste değişir):\n\n" + lines.join("\n");
-    FEW1N.prompt("🗺️ Türkçe Harita Seç", msg, "Numara yaz (örn: 2)", "", function (txt) {
+    FEW1N.prompt("🗺️ Tüm Haritalar", msg, "Numara yaz (örn: 2)", "", function (txt) {
         var n = parseInt(String(txt || "").trim(), 10);
         if (isNaN(n) || n < 0 || n > 79) {
             FEW1N.alert("⚠️ Hatalı Numara", "Listedeki harita numaralarından birini yaz.");
