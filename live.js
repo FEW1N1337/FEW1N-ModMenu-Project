@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.46 — 🚗 HARİTA DEĞİŞİNCE OTO ARAÇ SPAWN (HR_GamePlayHandler.eiu)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.47 — 🔄 ÇOK OYUNCULU HARİTA OTO HIZLI GİR-ÇIK SENKRONU
 // ============================================================================
 
-FEW1N.setMeta("6.46", "🚗 Harita Değişince Oto Araç Spawn (HR_GamePlayHandler.eiu + Manuel Araç Spawn Butonu)");
+FEW1N.setMeta("6.47", "🔄 Çok Oyunculu Odada Harita Değişince Oto 1sn Hızlı Gir-Çık (Araç + Harita Kesin Gelir)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -34,6 +34,7 @@ var g_mapSentOpenRpc     = false;
 var g_mapTriggeredJoin   = false;
 var g_mapForcedSpawn     = false;
 var g_pendingMapLoad     = null;
+var g_mapAutoRejoin      = null;
 var g_trMapMenuOpen      = false;
 var g_trMapItems         = [];
 var g_keepRoomTopOn  = false;
@@ -99,7 +100,7 @@ function hasAnyActiveLiveJob() {
     if (g_antiKickOtaOn || g_rainbowPaintOn || g_policePaintOn || g_autoTrOn || g_autoOutTrOn ||
         g_keepRoomTopOn || g_turboRoomOn || g_sniperOn || g_joinTestRoom !== "" ||
         g_joinLeaveWait > 0 || g_joinRestoreTick > 0 || g_otaOrbitMode > 0 ||
-        g_mapUnfreezeUntilMs > 0 || g_pendingMapLoad !== null) return true;
+        g_mapUnfreezeUntilMs > 0 || g_pendingMapLoad !== null || g_mapAutoRejoin !== null) return true;
     if (g_autoBanVkOn) {
         var b = (typeof loadPermBans === "function") ? loadPermBans() : [];
         if (b && b.length > 0) return true;
@@ -1450,12 +1451,73 @@ function stepMapUnfreeze() {
     }
 }
 
+function stepMapAutoRejoin() {
+    if (!g_mapAutoRejoin) return;
+    var rj = g_mapAutoRejoin;
+    var now = Date.now();
+    if (now > rj.deadlineMs) {
+        g_mapAutoRejoin = null;
+        syncLiveTickActive();
+        return;
+    }
+    var inRoom = false;
+    var ready = false;
+    try { inRoom = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", []); } catch (e) {}
+    try { ready = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsConnectedAndReady", []); } catch (e) {}
+
+    if (rj.stage === 1) {
+        if (now < rj.atMs) return;
+        // 1.2sn geçti, curScn sunucuya yazıldı -> 1 saniyelik hızlı çık-gir başlat!
+        try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
+        try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+        if (inRoom) {
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LeaveRoom", [false]); } catch (e) {}
+        }
+        rj.stage = 2;
+        rj.lastTryMs = 0;
+        FEW1N.log("🔄 [TR Harita] Çok oyunculu oto gir-çık: odadan çıkıldı, geri giriliyor -> " + rj.room);
+        return;
+    }
+    if (rj.stage === 2) {
+        if (!inRoom) {
+            rj.stage = 3;
+            rj.lastTryMs = 0;
+        }
+        return;
+    }
+    if (rj.stage === 3) {
+        if (inRoom) {
+            g_mapAutoRejoin = null;
+            syncLiveTickActive();
+            FEW1N.log("✅ [TR Harita] Odaya geri girildi — yeni harita + araç hazır!");
+            return;
+        }
+        if (ready && (now - rj.lastTryMs) >= 450) {
+            rj.lastTryMs = now;
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [rj.room, null]); } catch (e) {}
+        }
+    }
+}
+
 function executeConfirmedMapLoad(idx, labelTr) {
+    // Odada başka oyuncular var mı ve oda adı ne? LoadLevel öncesi oku!
+    var roomName = "";
+    var plyCount = 1;
+    try {
+        var rm = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CurrentRoom", []);
+        if (rm && String(rm).indexOf("@0x") === 0) {
+            roomName = String(FEW1N.invoke(rm, "Photon.Realtime", "RoomInfo", "get_Name", []) || "");
+        }
+    } catch (e) {}
+    try {
+        var pl = FEW1N.players ? (FEW1N.players() || []) : [];
+        if (pl.length > 0) plyCount = pl.length;
+    } catch (e) {}
+
     // curScn'i LoadLevel ÖNCESİNDE yazma! PUN2 SetLevelInPropsIfSynced(idx) curScn'in kendisi
     // değiştiğini görsün ve tüm odaya OnRoomPropertiesUpdate yayınlasın!
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_AutomaticallySyncScene", [true]); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LoadLevel", [idx]); } catch (e) {}
-    // Giden UDP kuyruğunu ANINDA sunucuya bas — başka oyuncular varken paketin tamponda kalmasını engeller!
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
@@ -1465,8 +1527,17 @@ function executeConfirmedMapLoad(idx, labelTr) {
     g_mapForcedSpawn = false;
     g_mapUnfreezeUntilMs = Date.now() + 8500;
     g_mapUnfreezeLastMs = Date.now() + 250;
+
+    // Odada başkaları varsa (>=2 kişi): oda açık kalır -> 1.2sn sonra oto hızlı çık-gir yaparak
+    // hem aracını %100 doğal spawn et hem de 'yeni oyuncu girdi' tetiğiyle herkesi yeni haritaya geçir!
+    if (plyCount >= 2 && roomName.length > 0) {
+        g_mapAutoRejoin = { room: roomName, stage: 1, atMs: Date.now() + 1200, deadlineMs: Date.now() + 15000, lastTryMs: 0 };
+        FEW1N.log("🗺️ [TR Harita] MASTER LoadLevel(#" + idx + ") + Oto Hızlı Gir-Çık (" + plyCount + " kişi): " + labelTr);
+    } else {
+        g_mapAutoRejoin = null;
+        FEW1N.log("🗺️ [TR Harita] MASTER LoadLevel(#" + idx + ") (Tek başınasın, direkt geçiş): " + labelTr);
+    }
     syncLiveTickActive();
-    FEW1N.log("🗺️ [TR Harita] MASTER ONAYLI LoadLevel(#" + idx + ") + Flush: " + labelTr);
 }
 
 function stepPendingMapLoad() {
@@ -1602,6 +1673,7 @@ addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Tek Tık Menü
 if (FEW1N.onTick) {
     FEW1N.onTick(function () {
         if (g_pendingMapLoad) stepPendingMapLoad();
+        if (g_mapAutoRejoin) stepMapAutoRejoin();
         if (g_mapUnfreezeUntilMs > 0) stepMapUnfreeze();
         if (!g_turboRoomOn) return;
         stepTurboRoom();
