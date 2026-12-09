@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.45 — 🚗 HARİTA DEĞİŞİNCE ARAÇ SPAWN FIX (HR_PhotonObserver)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.46 — 🚗 HARİTA DEĞİŞİNCE OTO ARAÇ SPAWN (HR_GamePlayHandler.eiu)
 // ============================================================================
 
-FEW1N.setMeta("6.45", "🚗 Harita Değişince Araç Spawn Fix (HR_PhotonObserver.receivedRoomInfo + OnJoinedRoom)");
+FEW1N.setMeta("6.46", "🚗 Harita Değişince Oto Araç Spawn (HR_GamePlayHandler.eiu + Manuel Araç Spawn Butonu)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -32,6 +32,7 @@ var g_mapUnfreezeUntilMs = 0;
 var g_mapUnfreezeLastMs  = 0;
 var g_mapSentOpenRpc     = false;
 var g_mapTriggeredJoin   = false;
+var g_mapForcedSpawn     = false;
 var g_pendingMapLoad     = null;
 var g_trMapMenuOpen      = false;
 var g_trMapItems         = [];
@@ -1391,22 +1392,30 @@ function stepMapUnfreeze() {
         try { if (FEW1N.writeBool) FEW1N.writeBool(obsList[oi], 0x28, true); } catch (e) {}
     }
 
-    // 2) Yeni sahnede HR_GamePlayHandler varsa ama araç (player @ 0x40) hâlâ spawn olmadıysa OnJoinedRoom tetikle!
+    // 2) Yeni sahnede HR_GamePlayHandler varsa ama araç (player @ 0x40) hâlâ spawn olmadıysa OnJoinedRoom + eiu() (SpawnPlayer) tetikle!
     var gp = "";
     var hasCar = false;
     try { gp = FEW1N.invoke("", "", "HR_GamePlayHandler", "eic", []) || ""; } catch (e) {}
     if (gp && String(gp).indexOf("@0x") === 0 && FEW1N.readPtr) {
         var ply = FEW1N.readPtr(gp, 0x40);
         hasCar = !!(ply && String(ply).indexOf("@0x") === 0 && (!FEW1N.isAlive || FEW1N.isAlive(ply)));
-        if (!hasCar && !g_mapTriggeredJoin && (g_mapUnfreezeUntilMs - now) <= 6400) {
+        if (!hasCar && !g_mapTriggeredJoin && (g_mapUnfreezeUntilMs - now) <= 6800) {
             g_mapTriggeredJoin = true;
             for (var oj = 0; oj < obsList.length; oj++) {
                 try { FEW1N.invoke(obsList[oj], "", "HR_PhotonObserver", "OnJoinedRoom", []); } catch (e) {}
             }
-            FEW1N.log("🚗 [TR Harita] HR_PhotonObserver.receivedRoomInfo=true + OnJoinedRoom tetiklendi!");
+            FEW1N.log("🚗 [TR Harita] HR_PhotonObserver.OnJoinedRoom tetiklendi!");
+        }
+        // Araç hâlâ yoksa doğrudan HR_GamePlayHandler.eiu() (SpawnPlayer) + eit() çağır!
+        if (!hasCar && !g_mapForcedSpawn && (g_mapUnfreezeUntilMs - now) <= 6000) {
+            g_mapForcedSpawn = true;
+            try { FEW1N.invoke(gp, "", "HR_GamePlayHandler", "eiu", []); } catch (e) {}
+            try { FEW1N.invoke(gp, "", "HR_GamePlayHandler", "eit", []); } catch (e) {}
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+            FEW1N.log("🚗 [TR Harita] HR_GamePlayHandler.eiu() + eit() ile araç zorla spawn edildi!");
         }
         // Araç spawn olduysa veya >4sn geçtiyse startLoading perdesini kapat
-        if (hasCar || (g_mapUnfreezeUntilMs - now) <= 4000) {
+        if (hasCar || (g_mapUnfreezeUntilMs - now) <= 4500) {
             try {
                 var sl = FEW1N.readPtr(gp, 0x48);
                 if (sl && String(sl).indexOf("@0x") === 0) {
@@ -1453,6 +1462,7 @@ function executeConfirmedMapLoad(idx, labelTr) {
 
     g_mapSentOpenRpc = false;
     g_mapTriggeredJoin = false;
+    g_mapForcedSpawn = false;
     g_mapUnfreezeUntilMs = Date.now() + 8500;
     g_mapUnfreezeLastMs = Date.now() + 250;
     syncLiveTickActive();
