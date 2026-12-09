@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.39 — 🗺️ DUMP DOĞRULAMALI TÜRKÇE HARİTA BUTONLARI
+// FEW1N LIVE OTA SCRIPT (live.js) v6.40 — 🗺️ TEK BUTON TÜRKÇE HARİTA MENÜSÜ
 // ============================================================================
 
-FEW1N.setMeta("6.39", "🗺️ Dump Doğrulamalı Tek Tık Türkçe Harita Butonları (HighwayMainMenu Fix) + DeepL Pro Çeviri");
+FEW1N.setMeta("6.40", "🗺️ Tek Buton Türkçe Harita Seçim Menüsü (Otoyol/Çöl/Orman/Drift Yeri) + DeepL Pro Çeviri");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -30,6 +30,7 @@ var g_trCache           = {};
 var g_trInFlight        = 0;
 var g_mapUnfreezeUntilMs = 0;
 var g_mapUnfreezeLastMs  = 0;
+var g_trMapMenuOpen      = false;
 var g_keepRoomTopOn  = false;
 var g_chromeOn       = false;
 var g_darkGlassOn    = false;
@@ -334,6 +335,26 @@ function rebuildOTAMenu() {
                 });
             })(i, g_sniperRooms[i]);
         }
+    }
+    if (g_trMapMenuOpen && typeof kTurkishMapButtons !== "undefined") {
+        rawAddBtn("", "tr_map_close_list", "❌ Harita Menüsünü Kapat", "red", function () {
+            g_trMapMenuOpen = false;
+            rebuildOTAMenu();
+        });
+        for (var m = 0; m < kTurkishMapButtons.length; m++) {
+            (function (cfg) {
+                rawAddBtn("", cfg[0], cfg[3], cfg[4], function () {
+                    g_trMapMenuOpen = false;
+                    rebuildOTAMenu();
+                    loadTurkishMapButton(cfg[1], cfg[2], cfg[3]);
+                });
+            })(kTurkishMapButtons[m]);
+        }
+        rawAddBtn("", "tr_map_all_num", "📋 Tüm Sahneler (Numara ile)", "white", function () {
+            g_trMapMenuOpen = false;
+            rebuildOTAMenu();
+            openAllMapsPromptTr();
+        });
     }
     for (var j = 0; j < g_regItems.length; j++) {
         var it = g_regItems[j];
@@ -1469,15 +1490,7 @@ var kTurkishMapButtons = [
     ["tr_map_dr_day",     "drift",   "day",     "💨 Drift Yeri — ☀️ Gündüz",     "red"]
 ];
 
-for (var mbIdx = 0; mbIdx < kTurkishMapButtons.length; mbIdx++) {
-    (function (cfg) {
-        addBtnIn("ODA", cfg[0], cfg[3], cfg[4], function () {
-            loadTurkishMapButton(cfg[1], cfg[2], cfg[3]);
-        });
-    })(kTurkishMapButtons[mbIdx]);
-}
-
-addBtnIn("ODA", "ota_tr_map_picker", "🗺️ Tüm Haritalar (Canlı Liste / Numara)", "white", function () {
+function openAllMapsPromptTr() {
     if (!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", [])) {
         FEW1N.alert("⚠️ Odada Değilsin", "Harita değiştirmek için önce bir odaya gir (kendi odanda Master iken).");
         return;
@@ -1508,6 +1521,13 @@ addBtnIn("ODA", "ota_tr_map_picker", "🗺️ Tüm Haritalar (Canlı Liste / Num
         var lbl = found ? (found.tr + " [" + found.raw + "]") : ("Harita #" + n);
         loadMapIdxTr(n, lbl);
     });
+}
+
+// ODA sekmesinde SADECE TEK BUTON — basınca menü tepesinde 17 Türkçe harita butonu açılır!
+addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Tek Tık Menü)", "gold", function () {
+    g_trMapMenuOpen = !g_trMapMenuOpen;
+    if (g_trMapMenuOpen) g_sniperMenuOpen = false;
+    rebuildOTAMenu();
 });
 
 if (FEW1N.onTick) {
