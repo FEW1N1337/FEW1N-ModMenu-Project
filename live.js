@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.52 — 🔑 ODADAYKEN ŞİFRE + İSİM DEĞİŞTİR (OTO MASTER)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.53 — 🗺️ TÜRKÇE HARİTA DEĞİŞTİR (SAYDAM MENÜ ETİKETİ)
 // ============================================================================
 
-FEW1N.setMeta("6.52", "🔑 Odadayken Oto-Master Şifre Koy/Kaldır + Yeni İsim & Şifreyle Hızlı Oda Yenile");
+FEW1N.setMeta("6.53", "🗺️ Native Saydam Türkçe Harita Değiştir Etiketi + Odadayken Şifre & İsim Değiştir");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1661,22 +1661,19 @@ function openAllMapsPromptTr() {
     });
 }
 
-// v132.0+ native '🗺️ Harita Değiştir' zaten Türkçe ActionSheet + Turbo Gir-Çık içerir;
-// eski .dylib (<132.0) sürümlerinde eski 'Harita Değiştir'i gizleyip sadece hızlı Türkçe OTA butonunu göster.
-if (parseFloat(FEW1N.nativeVersion || "0") < 132.0) {
-    hideRow("Harita Değiştir");
-    addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Tek Tık Menü)", "gold", function () {
-        if (g_trMapMenuOpen) {
-            g_trMapMenuOpen = false;
-            rebuildOTAMenu();
-            return;
-        }
-        g_trMapItems = getLiveMapsForMenu();
-        g_trMapMenuOpen = true;
-        g_sniperMenuOpen = false;
+// Eski native 'Harita Değiştir' gizlenir; her sürümde çalışan 220ms Ultra-Hızlı Türkçe OTA harita menüsü açılır!
+hideRow("Harita Değiştir");
+addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Tek Tık Menü)", "gold", function () {
+    if (g_trMapMenuOpen) {
+        g_trMapMenuOpen = false;
         rebuildOTAMenu();
-    });
-}
+        return;
+    }
+    g_trMapItems = getLiveMapsForMenu();
+    g_trMapMenuOpen = true;
+    g_sniperMenuOpen = false;
+    rebuildOTAMenu();
+});
 
 // 🔑 ODADAYKEN ŞİFRE KOY / KALDIR (OTO MASTER) + İSİM & ŞİFREYLE HIZLI YENİDEN KUR (v6.52)
 function applyRoomPasswordNow(pwd) {
