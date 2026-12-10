@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.59 — 🎚️ ŞEFFAF HARİTA PENCERESİNDE KAYDIRMALI TRAFİK BAR
+// FEW1N LIVE OTA SCRIPT (live.js) v6.60 — 🔄 2+ KİŞİLİK ODALARDA KESİN GİR-ÇIK FIX
 // ============================================================================
 
-FEW1N.setMeta("6.59", "🎚️ Şeffaf Harita Penceresinde Kaydırmalı Trafik Çubuğu (0–250) + 17/17 Türkçe Harita");
+FEW1N.setMeta("6.60", "🔄 2 Kişilik Odada Gir-Çık Tetiklenmeme Bug'ı Düzeltildi (FEW1N.players = diğer oyuncular >= 1)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1512,7 +1512,7 @@ function stepMapAutoRejoin() {
 
 function executeConfirmedMapLoad(idx, labelTr) {
     var roomName = "";
-    var plyCount = 1;
+    var othersCount = 0;
     try {
         var rm = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_CurrentRoom", []);
         if (rm && String(rm).indexOf("@0x") === 0) {
@@ -1520,8 +1520,10 @@ function executeConfirmedMapLoad(idx, labelTr) {
         }
     } catch (e) {}
     try {
+        // NOT: FEW1N.players() sadece DİĞER oyuncuları (PlayerListOthers) döndürür!
+        // Yani 2 kişilik odada pl.length === 1 olur!
         var pl = FEW1N.players ? (FEW1N.players() || []) : [];
-        if (pl.length > 0) plyCount = pl.length;
+        othersCount = pl.length;
     } catch (e) {}
 
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_AutomaticallySyncScene", [true]); } catch (e) {}
@@ -1536,10 +1538,10 @@ function executeConfirmedMapLoad(idx, labelTr) {
     g_mapUnfreezeUntilMs = Date.now() + 7500;
     g_mapUnfreezeLastMs = Date.now() + 150;
 
-    // Odada başkaları varsa (>=2 kişi): 220ms sonra ultra-hızlı çık-gir yap!
-    if (plyCount >= 2 && roomName.length > 0) {
-        g_mapAutoRejoin = { room: roomName, stage: 1, atMs: Date.now() + 220, deadlineMs: Date.now() + 14000, lastTryMs: 0 };
-        FEW1N.log("⚡ [TR Harita] ULTRA LoadLevel(#" + idx + ") + 220ms Gir-Çık (" + plyCount + " kişi): " + labelTr);
+    // Odada en az 1 başka oyuncu varsa (toplam >=2 kişi): 400ms sonra hızlı çık-gir yap!
+    if (othersCount >= 1 && roomName.length > 0) {
+        g_mapAutoRejoin = { room: roomName, stage: 1, atMs: Date.now() + 400, deadlineMs: Date.now() + 14000, lastTryMs: 0 };
+        FEW1N.log("⚡ [TR Harita] ULTRA LoadLevel(#" + idx + ") + 400ms Gir-Çık (diğerleri=" + othersCount + "): " + labelTr);
     } else {
         g_mapAutoRejoin = null;
         FEW1N.log("⚡ [TR Harita] LoadLevel(#" + idx + ") (Tek başınasın): " + labelTr);
