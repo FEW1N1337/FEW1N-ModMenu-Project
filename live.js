@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.49 — 🗺️ NATIVE SAYDAM ACTIONSHEET HARİTA + TURBO SENKRON
+// FEW1N LIVE OTA SCRIPT (live.js) v6.50 — 🚦 HIZLI TRAFİK SAYISI AYARI + NATIVE HARİTA
 // ============================================================================
 
-FEW1N.setMeta("6.49", "🗺️ v132.0 Native Saydam ActionSheet Harita Değiştir (Turbo 450ms Gir-Çık) + DeepL Pro Çeviri");
+FEW1N.setMeta("6.50", "🚦 Tek Sayıyla Trafik Miktarı Ayarla (HERKESTE) + v132.0 Native Saydam Harita Değiştir");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -3072,6 +3072,7 @@ function applyRoomTrafficProps(amount, speed, agression, label) {
     var ok1 = FEW1N.setRoomProp("TrafAmountRun", amount, false);
     var ok2 = FEW1N.setRoomProp("TrafSpeedRun", speed, false);
     var ok3 = FEW1N.setRoomProp("TrafAgressionRun", agression, false);
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
     if (ok1 || ok2 || ok3) {
         FEW1N.log("🚦 Oda Trafiği Güncellendi: Amount=" + amount + " Speed=" + speed + " Agression=" + agression);
         FEW1N.alert(label || "🚦 Oda Trafiği Güncellendi!",
@@ -3083,6 +3084,19 @@ function applyRoomTrafficProps(amount, speed, agression, label) {
         FEW1N.alert("⚠️ Odada Değilsin", "Bu özellik aktif bir multiplayer odasında çalışır.");
     }
 }
+
+addBtnIn("🚦", "room_traf_count", "🚗 Trafik Sayısını Ayarla (0 – 300 — HERKESTE)", "gold", function () {
+    var cur = FEW1N.getPref ? FEW1N.getPref("room_traf_cnt", "60") : "60";
+    FEW1N.prompt("🚗 Trafik Sayısı (HERKESTE)",
+        "İstediğin trafik araç yoğunluğunu yaz:\n• 0 = Bomboş yol\n• 40 = Normal\n• 100 = Yoğun\n• 200+ = Aşırı Kaos",
+        "0 - 300", cur, function (txt) {
+            var amt = parseInt(String(txt || "").trim(), 10);
+            if (isNaN(amt) || amt < 0) return;
+            if (amt > 300) amt = 300;
+            if (FEW1N.setPref) FEW1N.setPref("room_traf_cnt", String(amt));
+            applyRoomTrafficProps(amt, (amt === 0 ? 0 : 100), (amt === 0 ? 0 : 40), "🚗 Trafik Sayısı: " + amt + " (HERKESTE)");
+        });
+});
 
 addBtnIn("🚦", "room_traf_empty", "🏜️ Oda Trafiği: Bomboş Yol (HERKESTE · 0 Trafik)", "green", function () {
     applyRoomTrafficProps(0, 0, 0, "🏜️ Oda Trafiği Sıfırlandı (HERKESTE)");
