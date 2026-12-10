@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.58 — 🗺️ ŞEFFAF HARİTA PENCERESİ + CANLI TRAFİK SAYISI
+// FEW1N LIVE OTA SCRIPT (live.js) v6.59 — 🎚️ ŞEFFAF HARİTA PENCERESİNDE KAYDIRMALI TRAFİK BAR
 // ============================================================================
 
-FEW1N.setMeta("6.58", "🗺️ Şeffaf Harita Penceresinde Canlı Trafik Sayısı (0/40/150/Özel) + 17/17 Türkçe Harita");
+FEW1N.setMeta("6.59", "🎚️ Şeffaf Harita Penceresinde Kaydırmalı Trafik Çubuğu (0–250) + 17/17 Türkçe Harita");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1703,55 +1703,48 @@ function openAllMapsPromptTr() {
     });
 }
 
-// Eski native 'Harita Değiştir' gizlenir; v133.0+'ta ayrı şeffaf cam pencerede (FEW1N.pickList) açılır!
+// Eski native 'Harita Değiştir' gizlenir; v134.0+'ta üstte kaydırmalı Trafik Slider + altta 17 Türkçe harita açılır!
 hideRow("Harita Değiştir");
 addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita & Trafik (Şeffaf Pencere)", "gold", function () {
     var maps = getLiveMapsForMenu();
-    if (FEW1N.pickList && maps.length > 0) {
+    if ((FEW1N.pickListSlider || FEW1N.pickList) && maps.length > 0) {
         var list = [];
         var actions = [];
-
-        // Üstte canlı trafik sayısı kontrolleri (HERKESTE)
-        list.push({ title: "🚗 Trafik Sayısı Yaz (0 – 300 · HERKESTE)", color: "gold" });
-        actions.push(function () {
-            var cur = FEW1N.getPref ? FEW1N.getPref("room_traf_cnt", "60") : "60";
-            FEW1N.prompt("🚗 Trafik Sayısı (HERKESTE)",
-                "İstediğin trafik araç yoğunluğunu yaz:\n• 0 = Bomboş yol\n• 40 = Normal\n• 100 = Yoğun\n• 200+ = Kaos",
-                "0 - 300", cur, function (txt) {
-                    var amt = parseInt(String(txt || "").trim(), 10);
-                    if (isNaN(amt) || amt < 0) return;
-                    if (amt > 300) amt = 300;
-                    if (FEW1N.setPref) FEW1N.setPref("room_traf_cnt", String(amt));
-                    applyRoomTrafficProps(amt, (amt === 0 ? 0 : 100), (amt === 0 ? 0 : 40), "🚗 Trafik Sayısı: " + amt + " (HERKESTE)");
-                });
-        });
-
-        list.push({ title: "🏜️ Trafik: 0 — Bomboş Yol (HERKESTE)", color: "green" });
-        actions.push(function () { applyRoomTrafficProps(0, 0, 0, "🏜️ Oda Trafiği Sıfırlandı (HERKESTE)"); });
-
-        list.push({ title: "🚦 Trafik: 40 — Normal (HERKESTE)", color: "cyan" });
-        actions.push(function () { applyRoomTrafficProps(40, 100, 40, "🚦 Oda Trafiği Normal (40)"); });
-
-        list.push({ title: "🔥 Trafik: 150 — Yoğun Kaos (HERKESTE)", color: "red" });
-        actions.push(function () { applyRoomTrafficProps(150, 160, 100, "🔥 Yoğun Trafik Kaosu (150)"); });
-
-        // 17 Türkçe Harita
         for (var i = 0; i < maps.length; i++) {
             (function (item) {
                 list.push({ title: item.tr + "  (#" + item.idx + ")", color: item.color || "white" });
                 actions.push(function () { loadMapIdxTr(item.idx, item.tr + " [" + item.raw + "]"); });
             })(maps[i]);
         }
-
         list.push({ title: "🔢 Elle Harita Numarası Yaz (0-79)", color: "white" });
         actions.push(openAllMapsPromptTr);
 
-        FEW1N.pickList("🗺️ Harita & Trafik (" + maps.length + " Harita)", list, function (pickedIdx) {
+        var onPick = function (pickedIdx) {
             var k = Number(pickedIdx);
-            if (!isNaN(k) && k >= 0 && k < actions.length && actions[k]) {
-                actions[k]();
-            }
-        });
+            if (!isNaN(k) && k >= 0 && k < actions.length && actions[k]) actions[k]();
+        };
+
+        if (FEW1N.pickListSlider) {
+            var curTraf = parseInt(FEW1N.getPref ? FEW1N.getPref("room_traf_cnt", "40") : "40", 10);
+            if (isNaN(curTraf) || curTraf < 0) curTraf = 40;
+            if (curTraf > 250) curTraf = 250;
+            FEW1N.pickListSlider(
+                "🗺️ Harita & Trafik (" + maps.length + " Harita)",
+                "🚗 Trafik Sayısı",
+                0, 250, curTraf,
+                list,
+                onPick,
+                function (val) {
+                    var amt = Math.round(Number(val));
+                    if (isNaN(amt) || amt < 0) amt = 0;
+                    if (amt > 250) amt = 250;
+                    if (FEW1N.setPref) FEW1N.setPref("room_traf_cnt", String(amt));
+                    applyRoomTrafficProps(amt, (amt === 0 ? 0 : 100), (amt === 0 ? 0 : 40), "🚗 Trafik Sayısı: " + amt + " (HERKESTE)");
+                }
+            );
+        } else {
+            FEW1N.pickList("🗺️ Türkçe Harita Seç (" + maps.length + " Harita)", list, onPick);
+        }
         return;
     }
     if (g_trMapMenuOpen) {

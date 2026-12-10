@@ -8578,10 +8578,14 @@ static id few1n_liveInvokeInternal(NSString *objHandle, NSString *ns, NSString *
     return outVal;
 }
 
-// v133.0: Ayrı şeffaf cam pencere (FEW1N.pickList) için hedef sınıf
+// v134.0: Ayrı şeffaf cam pencere (FEW1N.pickList / pickListSlider) için hedef sınıf
 @interface FEW1NPickTarget : NSObject
 @property (nonatomic, weak) UIView *overlay;
+@property (nonatomic, weak) UILabel *sliderLabel;
+@property (nonatomic, weak) UISlider *slider;
+@property (nonatomic, copy) NSString *sliderPrefix;
 @property (nonatomic, copy) void (^onPick)(NSInteger idx);
+@property (nonatomic, copy) void (^onSliderApply)(NSInteger val);
 @end
 @implementation FEW1NPickTarget
 - (void)tapItem:(UIButton *)btn {
@@ -8592,6 +8596,17 @@ static id few1n_liveInvokeInternal(NSString *objHandle, NSString *ns, NSString *
         [UIView animateWithDuration:0.16 animations:^{ ov.alpha = 0; } completion:^(BOOL f){ [ov removeFromSuperview]; }];
     }
     if (cb && idx >= 0) cb(idx);
+}
+- (void)sliderChanged:(UISlider *)sl {
+    NSInteger v = (NSInteger)llroundf(sl.value);
+    if (self.sliderLabel) {
+        self.sliderLabel.text = [NSString stringWithFormat:@"%@: %ld", (self.sliderPrefix ?: @"🚗 Trafik"), (long)v];
+    }
+}
+- (void)tapSliderApply:(UIButton *)btn {
+    if (!self.slider) return;
+    NSInteger v = (NSInteger)llroundf(self.slider.value);
+    if (self.onSliderApply) self.onSliderApply(v);
 }
 - (void)closeOverlay:(id)sender {
     UIView *ov = self.overlay;
@@ -8631,7 +8646,7 @@ static void few1n_liveSetupContext(void) {
     };
 
     JSValue *api = [JSValue valueWithNewObjectInContext:g_liveCtx];
-    api[@"nativeVersion"] = @"133.0";
+    api[@"nativeVersion"] = @"134.0";
 
     api[@"log"] = ^(NSString *msg) {
         if (msg) FLog([NSString stringWithFormat:@"⚡[LIVE] %@", msg]);
@@ -8794,11 +8809,12 @@ static void few1n_liveSetupContext(void) {
             }
         });
     };
-    // v133.0: Ayrı şeffaf cam seçim penceresi (FEW1N.pickList(title, items, cb))
-    // items: string veya { title: "...", color: "cyan|gold|green|red|white" } dizisi
-    api[@"pickList"] = ^(NSString *title, NSArray *items, JSValue *cb) {
+    // v134.0: Ayrı şeffaf cam seçim penceresi (FEW1N.pickList + FEW1N.pickListSlider)
+    void (^showGlassPicker)(NSString*, BOOL, NSString*, float, float, float, NSArray*, JSValue*, JSValue*) =
+    ^(NSString *title, BOOL hasSlider, NSString *slPrefix, float minV, float maxV, float curV, NSArray *items, JSValue *cb, JSValue *slCb) {
         if (![items isKindOfClass:[NSArray class]] || items.count == 0) return;
         NSString *hdrTitle = title.length ? title : @"🗺️ Seçim";
+        NSString *prefixCopy = slPrefix.length ? [slPrefix copy] : @"🚗 Trafik";
         NSArray *itemsCopy = [items copy];
         dispatch_async(dispatch_get_main_queue(), ^{
             UIWindow *win = nil;
@@ -8816,7 +8832,6 @@ static void few1n_liveSetupContext(void) {
             if (!win) win = [UIApplication sharedApplication].keyWindow;
             if (!win) return;
 
-            // Eski açık pencere varsa temizle
             UIView *oldOv = [win viewWithTag:98765];
             if (oldOv) [oldOv removeFromSuperview];
 
@@ -8832,23 +8847,29 @@ static void few1n_liveSetupContext(void) {
 
             FEW1NPickTarget *tgt = [[FEW1NPickTarget alloc] init];
             tgt.overlay = ov;
+            tgt.sliderPrefix = prefixCopy;
             tgt.onPick = ^(NSInteger idx) {
                 if (cb && !cb.isUndefined && !cb.isNull) {
                     g_liveLastErr = @"";
                     [cb callWithArguments:@[@(idx)]];
                 }
             };
+            tgt.onSliderApply = ^(NSInteger val) {
+                if (slCb && !slCb.isUndefined && !slCb.isNull) {
+                    g_liveLastErr = @"";
+                    [slCb callWithArguments:@[@(val)]];
+                }
+            };
             objc_setAssociatedObject(ov, "few1n_pick_tgt", tgt, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-            // Boşluğa dokununca kapat
             UIButton *bgDismiss = [UIButton buttonWithType:UIButtonTypeCustom];
             bgDismiss.frame = ov.bounds;
             [bgDismiss addTarget:tgt action:@selector(closeOverlay:) forControlEvents:UIControlEventTouchUpInside];
             [ov addSubview:bgDismiss];
 
-            CGFloat pw = MIN(310.0, win.bounds.size.width - 28.0);
-            CGFloat ph = MIN(360.0, win.bounds.size.height - 40.0);
-            if (ph < 220.0) ph = 220.0;
+            CGFloat pw = MIN(314.0, win.bounds.size.width - 28.0);
+            CGFloat ph = MIN(hasSlider ? 390.0 : 360.0, win.bounds.size.height - 34.0);
+            if (ph < 230.0) ph = 230.0;
             UIView *box = [[UIView alloc] initWithFrame:CGRectMake((win.bounds.size.width - pw)/2.0, (win.bounds.size.height - ph)/2.0, pw, ph)];
             box.backgroundColor = [UIColor colorWithRed:0.055 green:0.07 blue:0.12 alpha:menuAlpha];
             box.layer.cornerRadius = 22;
@@ -8859,18 +8880,18 @@ static void few1n_liveSetupContext(void) {
             [ov addSubview:box];
 
             // Başlık barı
-            UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pw, 48)];
+            UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pw, 46)];
             hdr.backgroundColor = [UIColor colorWithRed:0.07 green:0.10 blue:0.18 alpha:MIN(1.0, menuAlpha + 0.10)];
-            UILabel *tl = [[UILabel alloc] initWithFrame:CGRectMake(14, 0, pw - 58, 48)];
+            UILabel *tl = [[UILabel alloc] initWithFrame:CGRectMake(14, 0, pw - 58, 46)];
             tl.text = hdrTitle;
             tl.textColor = [UIColor whiteColor];
-            tl.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+            tl.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightBold];
             tl.adjustsFontSizeToFitWidth = YES;
             tl.minimumScaleFactor = 0.75;
             [hdr addSubview:tl];
 
             UIButton *xBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-            xBtn.frame = CGRectMake(pw - 42, 8, 32, 32);
+            xBtn.frame = CGRectMake(pw - 40, 7, 32, 32);
             xBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.16];
             xBtn.layer.cornerRadius = 16;
             [xBtn setTitle:@"✕" forState:UIControlStateNormal];
@@ -8880,10 +8901,53 @@ static void few1n_liveSetupContext(void) {
             [hdr addSubview:xBtn];
             [box addSubview:hdr];
 
+            CGFloat listTop = 46.0;
+            if (hasSlider) {
+                UIView *sBar = [[UIView alloc] initWithFrame:CGRectMake(0, listTop, pw, 62)];
+                sBar.backgroundColor = [UIColor colorWithRed:0.06 green:0.09 blue:0.16 alpha:MIN(1.0, menuAlpha + 0.06)];
+
+                UILabel *slLbl = [[UILabel alloc] initWithFrame:CGRectMake(12, 4, pw - 96, 20)];
+                slLbl.text = [NSString stringWithFormat:@"%@: %ld", prefixCopy, (long)llroundf(curV)];
+                slLbl.textColor = [UIColor colorWithRed:1.0 green:0.82 blue:0.28 alpha:1.0];
+                slLbl.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBold];
+                [sBar addSubview:slLbl];
+
+                UIButton *apBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+                apBtn.frame = CGRectMake(pw - 82, 5, 72, 24);
+                apBtn.backgroundColor = [UIColor colorWithRed:0.0 green:0.85 blue:0.95 alpha:0.25];
+                apBtn.layer.cornerRadius = 8;
+                apBtn.layer.borderWidth = 0.9;
+                apBtn.layer.borderColor = [UIColor colorWithRed:0.0 green:0.92 blue:1.0 alpha:0.65].CGColor;
+                [apBtn setTitle:@"✓ Uygula" forState:UIControlStateNormal];
+                [apBtn setTitleColor:[UIColor colorWithRed:0.0 green:0.95 blue:1.0 alpha:1.0] forState:UIControlStateNormal];
+                apBtn.titleLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightBold];
+                [apBtn addTarget:tgt action:@selector(tapSliderApply:) forControlEvents:UIControlEventTouchUpInside];
+                [sBar addSubview:apBtn];
+
+                UISlider *sl = [[UISlider alloc] initWithFrame:CGRectMake(12, 28, pw - 24, 28)];
+                sl.minimumValue = minV;
+                sl.maximumValue = (maxV > minV) ? maxV : (minV + 100.0f);
+                sl.value = fminf(sl.maximumValue, fmaxf(sl.minimumValue, curV));
+                sl.minimumTrackTintColor = [UIColor colorWithRed:0.0 green:0.90 blue:1.0 alpha:1.0];
+                sl.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.22];
+                [sl addTarget:tgt action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
+                [sBar addSubview:sl];
+
+                CALayer *sep = [CALayer layer];
+                sep.frame = CGRectMake(10, 61, pw - 20, 0.8);
+                sep.backgroundColor = [UIColor colorWithRed:0.0 green:0.90 blue:1.0 alpha:0.25].CGColor;
+                [sBar.layer addSublayer:sep];
+
+                tgt.sliderLabel = slLbl;
+                tgt.slider = sl;
+                [box addSubview:sBar];
+                listTop += 62.0;
+            }
+
             // Kaydırılabilir buton listesi
-            UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 48, pw, ph - 48)];
+            UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectMake(0, listTop, pw, ph - listTop)];
             sv.showsVerticalScrollIndicator = YES;
-            CGFloat y = 10;
+            CGFloat y = 8;
             for (NSInteger i = 0; i < (NSInteger)itemsCopy.count; i++) {
                 id it = itemsCopy[i];
                 NSString *lbl = @"";
@@ -8926,6 +8990,12 @@ static void few1n_liveSetupContext(void) {
                 box.transform = CGAffineTransformIdentity;
             } completion:nil];
         });
+    };
+    api[@"pickList"] = ^(NSString *title, NSArray *items, JSValue *cb) {
+        showGlassPicker(title, NO, @"", 0, 100, 0, items, cb, nil);
+    };
+    api[@"pickListSlider"] = ^(NSString *title, NSString *slTitle, double minV, double maxV, double curV, NSArray *items, JSValue *cb, JSValue *slCb) {
+        showGlassPicker(title, YES, slTitle, (float)minV, (float)maxV, (float)curV, items, cb, slCb);
     };
     api[@"getPref"] = ^NSString*(NSString *k, NSString *defVal) {
         if (!k.length) return defVal ?: @"";
