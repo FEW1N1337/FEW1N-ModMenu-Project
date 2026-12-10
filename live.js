@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.50 — 🚦 HIZLI TRAFİK SAYISI AYARI + NATIVE HARİTA
+// FEW1N LIVE OTA SCRIPT (live.js) v6.51 — ⚡ ULTRA HIZLI TÜRKÇE HARİTA (220ms) + TEK BUTON
 // ============================================================================
 
-FEW1N.setMeta("6.50", "🚦 Tek Sayıyla Trafik Miktarı Ayarla (HERKESTE) + v132.0 Native Saydam Harita Değiştir");
+FEW1N.setMeta("6.51", "⚡ Ultra Hızlı Türkçe Harita Geçişi (220ms Gir-Çık / 80ms Join) + Eski Harita Butonu Gizlendi");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1499,7 +1499,7 @@ function stepMapAutoRejoin() {
             FEW1N.log("✅ [TR Harita] Odaya geri girildi — yeni harita + araç hazır!");
             return;
         }
-        if (ready && (now - rj.lastTryMs) >= 150) {
+        if (ready && (now - rj.lastTryMs) >= 80) {
             rj.lastTryMs = now;
             try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [rj.room, null]); } catch (e) {}
             try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
@@ -1530,13 +1530,13 @@ function executeConfirmedMapLoad(idx, labelTr) {
     g_mapSentOpenRpc = false;
     g_mapTriggeredJoin = false;
     g_mapForcedSpawn = false;
-    g_mapUnfreezeUntilMs = Date.now() + 8000;
-    g_mapUnfreezeLastMs = Date.now() + 200;
+    g_mapUnfreezeUntilMs = Date.now() + 7500;
+    g_mapUnfreezeLastMs = Date.now() + 150;
 
-    // Odada başkaları varsa (>=2 kişi): 450ms sonra turbo çık-gir yap!
+    // Odada başkaları varsa (>=2 kişi): 220ms sonra ultra-hızlı çık-gir yap!
     if (plyCount >= 2 && roomName.length > 0) {
-        g_mapAutoRejoin = { room: roomName, stage: 1, atMs: Date.now() + 450, deadlineMs: Date.now() + 14000, lastTryMs: 0 };
-        FEW1N.log("⚡ [TR Harita] TURBO LoadLevel(#" + idx + ") + 450ms Gir-Çık (" + plyCount + " kişi): " + labelTr);
+        g_mapAutoRejoin = { room: roomName, stage: 1, atMs: Date.now() + 220, deadlineMs: Date.now() + 14000, lastTryMs: 0 };
+        FEW1N.log("⚡ [TR Harita] ULTRA LoadLevel(#" + idx + ") + 220ms Gir-Çık (" + plyCount + " kişi): " + labelTr);
     } else {
         g_mapAutoRejoin = null;
         FEW1N.log("⚡ [TR Harita] LoadLevel(#" + idx + ") (Tek başınasın): " + labelTr);
@@ -1571,7 +1571,7 @@ function loadMapIdxTr(idx, labelTr) {
                 FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []);
             }
         } catch (e) {}
-        g_pendingMapLoad = { idx: idx, labelTr: labelTr, deadlineMs: Date.now() + 750 };
+        g_pendingMapLoad = { idx: idx, labelTr: labelTr, deadlineMs: Date.now() + 450 };
         syncLiveTickActive();
         FEW1N.log("👑 [TR Harita] Master onayı bekleniyor -> #" + idx + " " + labelTr);
         return;
@@ -1658,9 +1658,10 @@ function openAllMapsPromptTr() {
     });
 }
 
-// v132.0+ native '🗺️ Harita Değiştir' zaten Türkçe ActionSheet + 450ms Turbo Gir-Çık içerir;
-// sadece eski .dylib (<132.0) sürümlerinde yedek OTA butonunu göster.
+// v132.0+ native '🗺️ Harita Değiştir' zaten Türkçe ActionSheet + Turbo Gir-Çık içerir;
+// eski .dylib (<132.0) sürümlerinde eski 'Harita Değiştir'i gizleyip sadece hızlı Türkçe OTA butonunu göster.
 if (parseFloat(FEW1N.nativeVersion || "0") < 132.0) {
+    hideRow("Harita Değiştir");
     addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Tek Tık Menü)", "gold", function () {
         if (g_trMapMenuOpen) {
             g_trMapMenuOpen = false;
