@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.53 — 🗺️ TÜRKÇE HARİTA DEĞİŞTİR (SAYDAM MENÜ ETİKETİ)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.54 — 🪟 AYRI ŞEFFAF PENCERE HARİTA SEÇİCİ + 220ms TURBO
 // ============================================================================
 
-FEW1N.setMeta("6.53", "🗺️ Native Saydam Türkçe Harita Değiştir Etiketi + Odadayken Şifre & İsim Değiştir");
+FEW1N.setMeta("6.54", "🪟 Ayrı Şeffaf Cam Pencerede Türkçe Harita Seçici (220ms Turbo) + Oda Şifre/İsim");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1661,15 +1661,34 @@ function openAllMapsPromptTr() {
     });
 }
 
-// Eski native 'Harita Değiştir' gizlenir; her sürümde çalışan 220ms Ultra-Hızlı Türkçe OTA harita menüsü açılır!
+// Eski native 'Harita Değiştir' gizlenir; v133.0+'ta ayrı şeffaf cam pencerede (FEW1N.pickList) açılır!
 hideRow("Harita Değiştir");
-addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Tek Tık Menü)", "gold", function () {
+addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Şeffaf Pencere)", "gold", function () {
+    var maps = getLiveMapsForMenu();
+    if (FEW1N.pickList && maps.length > 0) {
+        var list = [];
+        for (var i = 0; i < maps.length; i++) {
+            list.push({ title: maps[i].tr + "  (#" + maps[i].idx + ")", color: maps[i].color || "white" });
+        }
+        list.push({ title: "🔢 Elle Harita Numarası Yaz (0-79)", color: "white" });
+        FEW1N.pickList("🗺️ Türkçe Harita Seç (" + maps.length + " Harita)", list, function (pickedIdx) {
+            var k = Number(pickedIdx);
+            if (isNaN(k) || k < 0) return;
+            if (k === maps.length) {
+                openAllMapsPromptTr();
+                return;
+            }
+            var item = maps[k];
+            if (item) loadMapIdxTr(item.idx, item.tr + " [" + item.raw + "]");
+        });
+        return;
+    }
     if (g_trMapMenuOpen) {
         g_trMapMenuOpen = false;
         rebuildOTAMenu();
         return;
     }
-    g_trMapItems = getLiveMapsForMenu();
+    g_trMapItems = maps;
     g_trMapMenuOpen = true;
     g_sniperMenuOpen = false;
     rebuildOTAMenu();

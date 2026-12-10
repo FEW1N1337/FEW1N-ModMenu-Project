@@ -8578,6 +8578,35 @@ static id few1n_liveInvokeInternal(NSString *objHandle, NSString *ns, NSString *
     return outVal;
 }
 
+// v133.0: Ayrı şeffaf cam pencere (FEW1N.pickList) için hedef sınıf
+@interface FEW1NPickTarget : NSObject
+@property (nonatomic, weak) UIView *overlay;
+@property (nonatomic, copy) void (^onPick)(NSInteger idx);
+@end
+@implementation FEW1NPickTarget
+- (void)tapItem:(UIButton *)btn {
+    NSInteger idx = btn.tag;
+    UIView *ov = self.overlay;
+    void (^cb)(NSInteger) = self.onPick;
+    if (ov) {
+        [UIView animateWithDuration:0.16 animations:^{ ov.alpha = 0; } completion:^(BOOL f){ [ov removeFromSuperview]; }];
+    }
+    if (cb && idx >= 0) cb(idx);
+}
+- (void)closeOverlay:(id)sender {
+    UIView *ov = self.overlay;
+    if (ov) {
+        [UIView animateWithDuration:0.16 animations:^{ ov.alpha = 0; } completion:^(BOOL f){ [ov removeFromSuperview]; }];
+    }
+}
+- (void)dragBox:(UIPanGestureRecognizer *)g {
+    UIView *v = g.view; if (!v) return;
+    CGPoint t = [g translationInView:v.superview];
+    v.center = CGPointMake(v.center.x + t.x, v.center.y + t.y);
+    [g setTranslation:CGPointZero inView:v.superview];
+}
+@end
+
 static void few1n_liveSetupContext(void) {
     if (!g_liveActions) g_liveActions = [NSMutableArray array];
     if (!g_liveMenuItems) g_liveMenuItems = [NSMutableArray array];
@@ -8602,7 +8631,7 @@ static void few1n_liveSetupContext(void) {
     };
 
     JSValue *api = [JSValue valueWithNewObjectInContext:g_liveCtx];
-    api[@"nativeVersion"] = @"132.0";
+    api[@"nativeVersion"] = @"133.0";
 
     api[@"log"] = ^(NSString *msg) {
         if (msg) FLog([NSString stringWithFormat:@"⚡[LIVE] %@", msg]);
@@ -8763,6 +8792,139 @@ static void few1n_liveSetupContext(void) {
                     [cb callWithArguments:@[(txt ?: @"")]];
                 });
             }
+        });
+    };
+    // v133.0: Ayrı şeffaf cam seçim penceresi (FEW1N.pickList(title, items, cb))
+    // items: string veya { title: "...", color: "cyan|gold|green|red|white" } dizisi
+    api[@"pickList"] = ^(NSString *title, NSArray *items, JSValue *cb) {
+        if (![items isKindOfClass:[NSArray class]] || items.count == 0) return;
+        NSString *hdrTitle = title.length ? title : @"🗺️ Seçim";
+        NSArray *itemsCopy = [items copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIWindow *win = nil;
+            if (@available(iOS 13.0, *)) {
+                for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
+                    if (s.activationState == UISceneActivationStateForegroundActive && [s isKindOfClass:[UIWindowScene class]]) {
+                        for (UIWindow *w in ((UIWindowScene *)s).windows) {
+                            if (w.isKeyWindow) { win = w; break; }
+                        }
+                        if (!win && ((UIWindowScene *)s).windows.count > 0) win = ((UIWindowScene *)s).windows.firstObject;
+                        if (win) break;
+                    }
+                }
+            }
+            if (!win) win = [UIApplication sharedApplication].keyWindow;
+            if (!win) return;
+
+            // Eski açık pencere varsa temizle
+            UIView *oldOv = [win viewWithTag:98765];
+            if (oldOv) [oldOv removeFromSuperview];
+
+            NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+            float menuAlpha = [ud objectForKey:@"few1n_menu_alpha"] ? [ud floatForKey:@"few1n_menu_alpha"] : 0.58f;
+            if (menuAlpha < 0.20f) menuAlpha = 0.20f;
+            if (menuAlpha > 0.92f) menuAlpha = 0.92f;
+
+            UIView *ov = [[UIView alloc] initWithFrame:win.bounds];
+            ov.tag = 98765;
+            ov.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.22];
+            ov.alpha = 0;
+
+            FEW1NPickTarget *tgt = [[FEW1NPickTarget alloc] init];
+            tgt.overlay = ov;
+            tgt.onPick = ^(NSInteger idx) {
+                if (cb && !cb.isUndefined && !cb.isNull) {
+                    g_liveLastErr = @"";
+                    [cb callWithArguments:@[@(idx)]];
+                }
+            };
+            objc_setAssociatedObject(ov, "few1n_pick_tgt", tgt, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+            // Boşluğa dokununca kapat
+            UIButton *bgDismiss = [UIButton buttonWithType:UIButtonTypeCustom];
+            bgDismiss.frame = ov.bounds;
+            [bgDismiss addTarget:tgt action:@selector(closeOverlay:) forControlEvents:UIControlEventTouchUpInside];
+            [ov addSubview:bgDismiss];
+
+            CGFloat pw = MIN(310.0, win.bounds.size.width - 28.0);
+            CGFloat ph = MIN(360.0, win.bounds.size.height - 40.0);
+            if (ph < 220.0) ph = 220.0;
+            UIView *box = [[UIView alloc] initWithFrame:CGRectMake((win.bounds.size.width - pw)/2.0, (win.bounds.size.height - ph)/2.0, pw, ph)];
+            box.backgroundColor = [UIColor colorWithRed:0.055 green:0.07 blue:0.12 alpha:menuAlpha];
+            box.layer.cornerRadius = 22;
+            box.layer.borderWidth = 1.4;
+            box.layer.borderColor = [UIColor colorWithRed:0.0 green:0.90 blue:1.0 alpha:0.42].CGColor;
+            box.clipsToBounds = YES;
+            [box addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:tgt action:@selector(dragBox:)]];
+            [ov addSubview:box];
+
+            // Başlık barı
+            UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pw, 48)];
+            hdr.backgroundColor = [UIColor colorWithRed:0.07 green:0.10 blue:0.18 alpha:MIN(1.0, menuAlpha + 0.10)];
+            UILabel *tl = [[UILabel alloc] initWithFrame:CGRectMake(14, 0, pw - 58, 48)];
+            tl.text = hdrTitle;
+            tl.textColor = [UIColor whiteColor];
+            tl.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+            tl.adjustsFontSizeToFitWidth = YES;
+            tl.minimumScaleFactor = 0.75;
+            [hdr addSubview:tl];
+
+            UIButton *xBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+            xBtn.frame = CGRectMake(pw - 42, 8, 32, 32);
+            xBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.16];
+            xBtn.layer.cornerRadius = 16;
+            [xBtn setTitle:@"✕" forState:UIControlStateNormal];
+            [xBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+            xBtn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+            [xBtn addTarget:tgt action:@selector(closeOverlay:) forControlEvents:UIControlEventTouchUpInside];
+            [hdr addSubview:xBtn];
+            [box addSubview:hdr];
+
+            // Kaydırılabilir buton listesi
+            UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 48, pw, ph - 48)];
+            sv.showsVerticalScrollIndicator = YES;
+            CGFloat y = 10;
+            for (NSInteger i = 0; i < (NSInteger)itemsCopy.count; i++) {
+                id it = itemsCopy[i];
+                NSString *lbl = @"";
+                NSString *col = @"white";
+                if ([it isKindOfClass:[NSDictionary class]]) {
+                    lbl = [NSString stringWithFormat:@"%@", it[@"title"] ?: @""];
+                    col = [NSString stringWithFormat:@"%@", it[@"color"] ?: @"white"];
+                } else {
+                    lbl = [NSString stringWithFormat:@"%@", it];
+                }
+                UIColor *tc = [UIColor colorWithRed:0.93 green:0.96 blue:0.99 alpha:1.0];
+                if ([col isEqualToString:@"cyan"])       tc = [UIColor colorWithRed:0.0 green:0.92 blue:1.0 alpha:1.0];
+                else if ([col isEqualToString:@"gold"])  tc = [UIColor colorWithRed:1.0 green:0.80 blue:0.25 alpha:1.0];
+                else if ([col isEqualToString:@"green"]) tc = [UIColor colorWithRed:0.20 green:0.95 blue:0.55 alpha:1.0];
+                else if ([col isEqualToString:@"red"])   tc = [UIColor colorWithRed:1.0 green:0.35 blue:0.45 alpha:1.0];
+
+                UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+                b.frame = CGRectMake(10, y, pw - 20, 38);
+                b.tag = i;
+                b.backgroundColor = [UIColor colorWithRed:0.12 green:0.15 blue:0.22 alpha:0.52];
+                b.layer.cornerRadius = 11;
+                b.layer.borderWidth = 0.8;
+                b.layer.borderColor = [tc colorWithAlphaComponent:0.28].CGColor;
+                [b setTitle:lbl forState:UIControlStateNormal];
+                [b setTitleColor:tc forState:UIControlStateNormal];
+                b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+                b.titleLabel.adjustsFontSizeToFitWidth = YES;
+                b.titleLabel.minimumScaleFactor = 0.78;
+                [b addTarget:tgt action:@selector(tapItem:) forControlEvents:UIControlEventTouchUpInside];
+                [sv addSubview:b];
+                y += 44;
+            }
+            sv.contentSize = CGSizeMake(pw, y + 6);
+            [box addSubview:sv];
+
+            [win addSubview:ov];
+            box.transform = CGAffineTransformMakeScale(0.90, 0.90);
+            [UIView animateWithDuration:0.22 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.5 options:0 animations:^{
+                ov.alpha = 1.0;
+                box.transform = CGAffineTransformIdentity;
+            } completion:nil];
         });
     };
     api[@"getPref"] = ^NSString*(NSString *k, NSString *defVal) {
