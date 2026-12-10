@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.54 — 🪟 AYRI ŞEFFAF PENCERE HARİTA SEÇİCİ + 220ms TURBO
+// FEW1N LIVE OTA SCRIPT (live.js) v6.55 — 🗺️ OYUNDAKİ BİREBİR TÜRKÇE HARİTA İSİMLERİ (LOCALIZED)
 // ============================================================================
 
-FEW1N.setMeta("6.54", "🪟 Ayrı Şeffaf Cam Pencerede Türkçe Harita Seçici (220ms Turbo) + Oda Şifre/İsim");
+FEW1N.setMeta("6.55", "🗺️ Oyundaki Birebir Türkçe Harita & Hava İsimleri (LocalizedString + Şeffaf Pencere)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1591,21 +1591,45 @@ function mapColorForRaw(raw) {
     return "white";
 }
 
-function readLiveMapListNames() {
-    var names = [];
+function formatWeatherFromLocalized(locStr) {
+    var s = String(locStr || "").trim();
+    if (!s) return "";
+    var low = s.toLowerCase();
+    if (/sisli|fog/.test(low)) return "🌫️ Sisli";
+    if (/yağmur|yagmur|rain/.test(low)) return "🌧️ Yağmurlu";
+    if (/gün batım|gun batim|sunset|pink/.test(low)) return "🌇 Gün Batımı";
+    if (/gün doğum|gun dogum|sunrise|dawn|morning/.test(low)) return "🌅 Gün Doğumu";
+    if (/gece|night/.test(low)) return "🌙 Gece";
+    if (/gündüz|gunduz|day|sunny/.test(low)) return "☀️ Gündüz";
+    if (/kar|snow/.test(low)) return "❄️ Karlı";
+    return s;
+}
+
+function readLiveMapListEntries() {
+    var entries = [];
     try {
         var ml = FEW1N.invoke("", "", "MapList", "gtp", []);
-        if (!ml || String(ml).indexOf("@0x") !== 0) return names;
+        if (!ml || String(ml).indexOf("@0x") !== 0) return entries;
         var arr = FEW1N.readPtr ? FEW1N.readPtr(ml, 0x18) : "";
-        if (!arr || String(arr).indexOf("@0x") !== 0) return names;
+        if (!arr || String(arr).indexOf("@0x") !== 0) return entries;
         var cnt = FEW1N.readInt ? FEW1N.readInt(arr, 0x18) : 0;
-        if (cnt <= 0 || cnt > 64) return names;
+        if (cnt <= 0 || cnt > 64) return entries;
         for (var i = 0; i < cnt; i++) {
-            var nm = FEW1N.readStr ? FEW1N.readStr(arr, 0x20 + i * 0x20) : "";
-            if (nm && nm.length > 0) names.push(nm);
+            var baseOff = 0x20 + i * 0x20;
+            var nm = FEW1N.readStr ? FEW1N.readStr(arr, baseOff) : "";
+            if (!nm || nm.length === 0) continue;
+            // MapList.Map.visualName (LocalizedString @ struct+0x18) -> oyunun kendi birebir Türkçe adı!
+            var loc = "";
+            try {
+                var vis = FEW1N.readPtr ? FEW1N.readPtr(arr, baseOff + 0x18) : "";
+                if (vis && String(vis).indexOf("@0x") === 0) {
+                    loc = String(FEW1N.invoke(vis, "UnityEngine.Localization", "LocalizedString", "GetLocalizedString", []) || "").trim();
+                }
+            } catch (e) {}
+            entries.push({ raw: nm, loc: loc });
         }
     } catch (e) {}
-    return names;
+    return entries;
 }
 
 function getLiveMapsForMenu() {
@@ -1615,14 +1639,25 @@ function getLiveMapsForMenu() {
         byLow[buildScenes[b].raw.toLowerCase()] = buildScenes[b].idx;
     }
     var out = [];
-    var realNames = readLiveMapListNames();
-    if (realNames.length > 0) {
-        for (var i = 0; i < realNames.length; i++) {
-            var rn = realNames[i];
+    var realEntries = readLiveMapListEntries();
+    if (realEntries.length > 0) {
+        for (var i = 0; i < realEntries.length; i++) {
+            var rn = realEntries[i].raw;
+            var loc = realEntries[i].loc;
             if (isInternalMenuScene(rn)) continue;
             var low = rn.toLowerCase();
             var idx = (byLow[low] !== undefined) ? byLow[low] : i;
-            out.push({ idx: idx, raw: rn, tr: translateMapNameTr(rn), color: mapColorForRaw(rn) });
+            var trLbl = translateMapNameTr(rn);
+            if (loc) {
+                var locW = formatWeatherFromLocalized(loc);
+                var catPart = trLbl.split(" — ")[0];
+                if (locW && catPart && locW.toLowerCase().indexOf(catPart.replace(/^[^\s]+\s+/, "").toLowerCase()) === -1) {
+                    trLbl = catPart + " — " + locW;
+                } else if (locW) {
+                    trLbl = locW;
+                }
+            }
+            out.push({ idx: idx, raw: rn, tr: trLbl, color: mapColorForRaw(rn) });
         }
     }
     if (out.length === 0) {
@@ -1631,6 +1666,12 @@ function getLiveMapsForMenu() {
             if (s.menu) continue;
             out.push({ idx: s.idx, raw: s.raw, tr: s.tr, color: mapColorForRaw(s.raw) });
         }
+    }
+    // Aynı etiketli 2 harita varsa (örn. #3 ve #4) karışmaması için ham adını parantezde ekle
+    var counts = {};
+    for (var c = 0; c < out.length; c++) counts[out[c].tr] = (counts[out[c].tr] || 0) + 1;
+    for (var d = 0; d < out.length; d++) {
+        if (counts[out[d].tr] > 1) out[d].tr = out[d].tr + " [" + out[d].raw + "]";
     }
     return out;
 }
