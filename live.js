@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.60 — 🔄 2+ KİŞİLİK ODALARDA KESİN GİR-ÇIK FIX
+// FEW1N LIVE OTA SCRIPT (live.js) v6.61 — 🚗 CANLI TRAFİK SLIDER ANINDA ETKİ (HR_TrafficPooling LIVE)
 // ============================================================================
 
-FEW1N.setMeta("6.60", "🔄 2 Kişilik Odada Gir-Çık Tetiklenmeme Bug'ı Düzeltildi (FEW1N.players = diğer oyuncular >= 1)");
+FEW1N.setMeta("6.61", "🚗 Trafik Slider Anında Etki Fix (Oto Master + HR_TrafficPooling canlı carCount/speed/aggression + RoomProps)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -3299,23 +3299,53 @@ addBtnIn("💬", "auto_tr_history", "📋 Son Çeviriler (Yabancı -> Türkçe G
 //          + ODADAKİ HERKESİ RESETLE (HR_PhotonHandler.StartCloseRPC / TeleportAndOpenRPC)
 // ============================================================================
 function applyRoomTrafficProps(amount, speed, agression, label) {
-    if (!FEW1N.setRoomProp) {
-        FEW1N.alert("⚠️ Hata", "FEW1N.setRoomProp bulunamadı.");
-        return;
+    // 1) Oto Master ol ki HR_TrafficPooling spawner odadaki HERKES icin senin ayarini uygulasin
+    try { if (FEW1N.claimMaster) FEW1N.claimMaster(); } catch (e) {}
+
+    // 2) Photon Room Properties (yeni katilanlar + sonraki harita degisimleri icin kalici)
+    var ok1 = false, ok2 = false, ok3 = false;
+    if (FEW1N.setRoomProp) {
+        ok1 = FEW1N.setRoomProp("TrafAmountRun", amount, false);
+        ok2 = FEW1N.setRoomProp("TrafSpeedRun", speed, false);
+        ok3 = FEW1N.setRoomProp("TrafAgressionRun", agression, false);
     }
-    var ok1 = FEW1N.setRoomProp("TrafAmountRun", amount, false);
-    var ok2 = FEW1N.setRoomProp("TrafSpeedRun", speed, false);
-    var ok3 = FEW1N.setRoomProp("TrafAgressionRun", agression, false);
+
+    // 3) CANLI HR_TrafficPooling (Start() sonrasinda harita degistirmeden ANINDA uygula!)
+    //    dump.cs: carCount @ +0x28 (int), carCountMultiplier @ +0x2C (float),
+    //             aggression @ +0x30 (float), speed @ +0x34 (float)
+    var liveHit = 0;
+    try {
+        var tps = [];
+        try {
+            var sg = FEW1N.invoke("", "", "HR_TrafficPooling", "emi", []);
+            if (sg) tps.push(sg);
+        } catch (e) {}
+        if (tps.length === 0 && FEW1N.findObjects) {
+            var found = FEW1N.findObjects("", "HR_TrafficPooling") || [];
+            for (var fi = 0; fi < found.length; fi++) if (found[fi]) tps.push(found[fi]);
+        }
+        var mult = (amount <= 0) ? 0.0 : 1.0;
+        for (var ti = 0; ti < tps.length; ti++) {
+            var tp = tps[ti];
+            if (FEW1N.writeInt)   FEW1N.writeInt(tp, 0x28, amount);
+            if (FEW1N.writeFloat) FEW1N.writeFloat(tp, 0x2C, mult);
+            if (FEW1N.writeFloat) FEW1N.writeFloat(tp, 0x30, agression);
+            if (FEW1N.writeFloat) FEW1N.writeFloat(tp, 0x34, speed);
+            liveHit++;
+        }
+    } catch (e) {}
+
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
-    if (ok1 || ok2 || ok3) {
-        FEW1N.log("🚦 Oda Trafiği Güncellendi: Amount=" + amount + " Speed=" + speed + " Agression=" + agression);
+
+    if (ok1 || ok2 || ok3 || liveHit > 0) {
+        FEW1N.log("🚦 Canlı Trafik Güncellendi: Amount=" + amount + " Speed=" + speed + " Agression=" + agression + " (live=" + liveHit + ")");
         FEW1N.alert(label || "🚦 Oda Trafiği Güncellendi!",
-            "Odadaki TÜM oyunculara Photon Room Property yollandı:\n" +
-            "• Miktar (TrafAmountRun): " + amount + "\n" +
-            "• Hız (TrafSpeedRun): " + speed + "\n" +
-            "• Agresiflik (TrafAgressionRun): " + agression);
+            "Anında uygulandı (" + (liveHit > 0 ? "Canlı + Oda Senkronu" : "Oda Senkronu") + "):\n" +
+            "• Miktar: " + amount + (amount === 0 ? " (Trafik Kapalı)" : "") + "\n" +
+            "• Hız: " + speed + " km/h\n" +
+            "• Agresiflik: " + agression);
     } else {
-        FEW1N.alert("⚠️ Odada Değilsin", "Bu özellik aktif bir multiplayer odasında çalışır.");
+        FEW1N.alert("⚠️ Harita / Oda Hazır Değil", "Bu özellik aktif bir harita veya multiplayer odasında çalışır.");
     }
 }
 
