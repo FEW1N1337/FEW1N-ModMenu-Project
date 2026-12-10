@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.47 — 🔄 ÇOK OYUNCULU HARİTA OTO HIZLI GİR-ÇIK SENKRONU
+// FEW1N LIVE OTA SCRIPT (live.js) v6.48 — ⚡ TURBO ÇOK OYUNCULU HARİTA GEÇİŞİ (HIZLANDIRILMIŞ)
 // ============================================================================
 
-FEW1N.setMeta("6.47", "🔄 Çok Oyunculu Odada Harita Değişince Oto 1sn Hızlı Gir-Çık (Araç + Harita Kesin Gelir)");
+FEW1N.setMeta("6.48", "⚡ Turbo Çok Oyunculu Harita Geçişi (450ms Gir-Çık + Anında Flush + Popupsuz Tek Tık)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1467,21 +1467,28 @@ function stepMapAutoRejoin() {
 
     if (rj.stage === 1) {
         if (now < rj.atMs) return;
-        // 1.2sn geçti, curScn sunucuya yazıldı -> 1 saniyelik hızlı çık-gir başlat!
+        // 450ms geçti, curScn sunucuya ulaştı -> anında çık-gir başlat!
         try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_IsMessageQueueRunning", [true]); } catch (e) {}
         try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
         if (inRoom) {
             try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LeaveRoom", [false]); } catch (e) {}
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
         }
         rj.stage = 2;
         rj.lastTryMs = 0;
-        FEW1N.log("🔄 [TR Harita] Çok oyunculu oto gir-çık: odadan çıkıldı, geri giriliyor -> " + rj.room);
+        FEW1N.log("⚡ [TR Harita] Turbo gir-çık: odadan çıkıldı -> " + rj.room);
         return;
     }
     if (rj.stage === 2) {
         if (!inRoom) {
             rj.stage = 3;
             rj.lastTryMs = 0;
+            // Hazırsa hiç tick beklemeden aynı milisaniyede JoinRoom dene!
+            if (ready) {
+                rj.lastTryMs = now;
+                try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [rj.room, null]); } catch (e) {}
+                try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+            }
         }
         return;
     }
@@ -1492,15 +1499,15 @@ function stepMapAutoRejoin() {
             FEW1N.log("✅ [TR Harita] Odaya geri girildi — yeni harita + araç hazır!");
             return;
         }
-        if (ready && (now - rj.lastTryMs) >= 450) {
+        if (ready && (now - rj.lastTryMs) >= 150) {
             rj.lastTryMs = now;
             try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "JoinRoom", [rj.room, null]); } catch (e) {}
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
         }
     }
 }
 
 function executeConfirmedMapLoad(idx, labelTr) {
-    // Odada başka oyuncular var mı ve oda adı ne? LoadLevel öncesi oku!
     var roomName = "";
     var plyCount = 1;
     try {
@@ -1514,8 +1521,6 @@ function executeConfirmedMapLoad(idx, labelTr) {
         if (pl.length > 0) plyCount = pl.length;
     } catch (e) {}
 
-    // curScn'i LoadLevel ÖNCESİNDE yazma! PUN2 SetLevelInPropsIfSynced(idx) curScn'in kendisi
-    // değiştiğini görsün ve tüm odaya OnRoomPropertiesUpdate yayınlasın!
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_AutomaticallySyncScene", [true]); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LoadLevel", [idx]); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
@@ -1525,17 +1530,16 @@ function executeConfirmedMapLoad(idx, labelTr) {
     g_mapSentOpenRpc = false;
     g_mapTriggeredJoin = false;
     g_mapForcedSpawn = false;
-    g_mapUnfreezeUntilMs = Date.now() + 8500;
-    g_mapUnfreezeLastMs = Date.now() + 250;
+    g_mapUnfreezeUntilMs = Date.now() + 8000;
+    g_mapUnfreezeLastMs = Date.now() + 200;
 
-    // Odada başkaları varsa (>=2 kişi): oda açık kalır -> 1.2sn sonra oto hızlı çık-gir yaparak
-    // hem aracını %100 doğal spawn et hem de 'yeni oyuncu girdi' tetiğiyle herkesi yeni haritaya geçir!
+    // Odada başkaları varsa (>=2 kişi): 450ms sonra turbo çık-gir yap!
     if (plyCount >= 2 && roomName.length > 0) {
-        g_mapAutoRejoin = { room: roomName, stage: 1, atMs: Date.now() + 1200, deadlineMs: Date.now() + 15000, lastTryMs: 0 };
-        FEW1N.log("🗺️ [TR Harita] MASTER LoadLevel(#" + idx + ") + Oto Hızlı Gir-Çık (" + plyCount + " kişi): " + labelTr);
+        g_mapAutoRejoin = { room: roomName, stage: 1, atMs: Date.now() + 450, deadlineMs: Date.now() + 14000, lastTryMs: 0 };
+        FEW1N.log("⚡ [TR Harita] TURBO LoadLevel(#" + idx + ") + 450ms Gir-Çık (" + plyCount + " kişi): " + labelTr);
     } else {
         g_mapAutoRejoin = null;
-        FEW1N.log("🗺️ [TR Harita] MASTER LoadLevel(#" + idx + ") (Tek başınasın, direkt geçiş): " + labelTr);
+        FEW1N.log("⚡ [TR Harita] LoadLevel(#" + idx + ") (Tek başınasın): " + labelTr);
     }
     syncLiveTickActive();
 }
@@ -1560,7 +1564,6 @@ function loadMapIdxTr(idx, labelTr) {
     var isMaster = false;
     try { isMaster = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsMasterClient", []); } catch (e) {}
     if (!isMaster) {
-        // Master değilsek ÖNCE Master isteğini sunucuya gönderip ONAY GELMESİNİ BEKLE (0ms'de LoadLevel atma!)
         try {
             var lp = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_LocalPlayer", []);
             if (lp && String(lp).indexOf("@0x") === 0) {
@@ -1568,14 +1571,12 @@ function loadMapIdxTr(idx, labelTr) {
                 FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []);
             }
         } catch (e) {}
-        g_pendingMapLoad = { idx: idx, labelTr: labelTr, deadlineMs: Date.now() + 1200 };
+        g_pendingMapLoad = { idx: idx, labelTr: labelTr, deadlineMs: Date.now() + 750 };
         syncLiveTickActive();
         FEW1N.log("👑 [TR Harita] Master onayı bekleniyor -> #" + idx + " " + labelTr);
-        FEW1N.alert("🗺️ Master Onayı Alınıyor...", labelTr + " (#" + idx + ")\n\nÖnce sunucudan Master yetkisi alınıp hemen ardından harita herkeste değiştirilecek (~1 sn).");
         return;
     }
     executeConfirmedMapLoad(idx, labelTr);
-    FEW1N.alert("🗺️ Harita Yükleniyor!", labelTr + " (#" + idx + ")\n\nMaster yetkisi doğrulandı — senkron paketi anında sunucuya basıldı.");
 }
 
 function mapColorForRaw(raw) {
