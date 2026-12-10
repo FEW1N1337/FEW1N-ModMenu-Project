@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.55 — 🗺️ OYUNDAKİ BİREBİR TÜRKÇE HARİTA İSİMLERİ (LOCALIZED)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.56 — 🗺️ OYUNDAKİ BİREBİR TÜRKÇE HARİTA İSİMLERİ (+0xA0 FALLBACK)
 // ============================================================================
 
-FEW1N.setMeta("6.55", "🗺️ Oyundaki Birebir Türkçe Harita & Hava İsimleri (LocalizedString + Şeffaf Pencere)");
+FEW1N.setMeta("6.56", "🗺️ Oyundaki Birebir Türkçe Harita İsimleri (LocalizedString + 0xA0 Yedek + Şeffaf Pencere)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1624,6 +1624,7 @@ function readLiveMapListEntries() {
                 var vis = FEW1N.readPtr ? FEW1N.readPtr(arr, baseOff + 0x18) : "";
                 if (vis && String(vis).indexOf("@0x") === 0) {
                     loc = String(FEW1N.invoke(vis, "UnityEngine.Localization", "LocalizedString", "GetLocalizedString", []) || "").trim();
+                    if (!loc && FEW1N.readStr) loc = String(FEW1N.readStr(vis, 0xA0) || "").trim();
                 }
             } catch (e) {}
             entries.push({ raw: nm, loc: loc });
