@@ -12346,7 +12346,7 @@ static BOOL g_favDidMove = NO;
             // Gorunur favori satirlari g_favTitles sirasina gore topla
             NSMutableArray<UIView*> *visFavs = [NSMutableArray array];
             for (UIView *sub in self.contentView.subviews) {
-                if (sub.hidden || sub.tag >= 900 || sub.tag == 88 || sub.tag == 9999) continue;
+                if (sub.hidden || (sub.tag >= 5000 && sub.tag < 6000) || sub.tag == 88 || sub.tag == 9999) continue;
                 NSString *t = few1n_viewOrigTitle(sub);
                 if (t.length && [g_favTitles containsObject:t]) [visFavs addObject:sub];
             }
@@ -12965,13 +12965,18 @@ static BOOL g_favDidMove = NO;
             v.hidden = YES;
         }
     }
-    // v128.2: Fav sekmesinde gorunur satirlari g_favTitles ozel sirasina gore yeniden diz
+    // v128.2 + v135.0 FIX: Fav sekmesinde gorunur satirlari (native + OTA tag=7770) g_favTitles sirasina gore yeniden diz
     if (g_menuFilterMode == 1 && g_menuSearchQuery.length == 0 && shownRows > 0) {
         NSMutableArray<UIView*> *favRows = [NSMutableArray array];
+        NSMutableArray<UIView*> *extraVis = [NSMutableArray array];
         for (UIView *sub in self.contentView.subviews) {
-            if (sub.hidden || sub.tag >= 900 || sub.tag == 88 || sub.tag == 9999) continue;
+            if (sub.hidden || (sub.tag >= 5000 && sub.tag < 6000) || sub.tag == 88 || sub.tag == 9999) continue;
             NSString *t = few1n_viewOrigTitle(sub);
-            if (t.length && [g_favTitles containsObject:t]) [favRows addObject:sub];
+            if (t.length && [g_favTitles containsObject:t]) {
+                [favRows addObject:sub];
+            } else {
+                [extraVis addObject:sub];
+            }
         }
         [favRows sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
             NSUInteger ia = [g_favTitles indexOfObject:few1n_viewOrigTitle(a)];
@@ -12980,6 +12985,7 @@ static BOOL g_favDidMove = NO;
             if (ia > ib) return NSOrderedDescending;
             return NSOrderedSame;
         }];
+        [favRows addObjectsFromArray:extraVis];
         CGFloat fy = 6.0;
         for (UIView *row in favRows) {
             CGRect f = row.frame; f.origin.y = fy; row.frame = f;
@@ -13058,6 +13064,9 @@ static BOOL g_favDidMove = NO;
     [b setTitle:text forState:UIControlStateNormal];
     [b setTitleColor:color forState:UIControlStateNormal];
     b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    b.titleLabel.adjustsFontSizeToFitWidth = YES;
+    b.titleLabel.minimumScaleFactor = 0.72;
+    b.contentEdgeInsets = UIEdgeInsetsMake(0, 18, 0, 10);
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [row addSubview:b];
     [self.contentView addSubview:row];
@@ -21024,6 +21033,9 @@ static void few1n_joinTargetRoom(NSString *nm) {
                 [b setTitle:(item[@"title"] ?: @"Aksiyon") forState:UIControlStateNormal];
                 [b setTitleColor:col forState:UIControlStateNormal];
                 b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+                b.titleLabel.adjustsFontSizeToFitWidth = YES;
+                b.titleLabel.minimumScaleFactor = 0.72;
+                b.contentEdgeInsets = UIEdgeInsetsMake(0, 18, 0, 10);
                 [b addTarget:self action:@selector(tapLiveMenuButton:) forControlEvents:UIControlEventTouchUpInside];
                 [row addSubview:b];
                 objc_setAssociatedObject(row, "adv", @(52.0), OBJC_ASSOCIATION_RETAIN);
