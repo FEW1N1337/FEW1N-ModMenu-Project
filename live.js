@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.48 — ⚡ TURBO ÇOK OYUNCULU HARİTA GEÇİŞİ (HIZLANDIRILMIŞ)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.49 — 🗺️ NATIVE SAYDAM ACTIONSHEET HARİTA + TURBO SENKRON
 // ============================================================================
 
-FEW1N.setMeta("6.48", "⚡ Turbo Çok Oyunculu Harita Geçişi (450ms Gir-Çık + Anında Flush + Popupsuz Tek Tık)");
+FEW1N.setMeta("6.49", "🗺️ v132.0 Native Saydam ActionSheet Harita Değiştir (Turbo 450ms Gir-Çık) + DeepL Pro Çeviri");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1658,18 +1658,21 @@ function openAllMapsPromptTr() {
     });
 }
 
-// ODA sekmesinde SADECE TEK BUTON — basınca oyundaki GERÇEK haritaları canlı okuyup Türkçe buton olarak açar!
-addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Tek Tık Menü)", "gold", function () {
-    if (g_trMapMenuOpen) {
-        g_trMapMenuOpen = false;
+// v132.0+ native '🗺️ Harita Değiştir' zaten Türkçe ActionSheet + 450ms Turbo Gir-Çık içerir;
+// sadece eski .dylib (<132.0) sürümlerinde yedek OTA butonunu göster.
+if (parseFloat(FEW1N.nativeVersion || "0") < 132.0) {
+    addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita Seç (Tek Tık Menü)", "gold", function () {
+        if (g_trMapMenuOpen) {
+            g_trMapMenuOpen = false;
+            rebuildOTAMenu();
+            return;
+        }
+        g_trMapItems = getLiveMapsForMenu();
+        g_trMapMenuOpen = true;
+        g_sniperMenuOpen = false;
         rebuildOTAMenu();
-        return;
-    }
-    g_trMapItems = getLiveMapsForMenu();
-    g_trMapMenuOpen = true;
-    g_sniperMenuOpen = false;
-    rebuildOTAMenu();
-});
+    });
+}
 
 if (FEW1N.onTick) {
     FEW1N.onTick(function () {

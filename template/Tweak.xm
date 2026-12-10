@@ -8602,7 +8602,7 @@ static void few1n_liveSetupContext(void) {
     };
 
     JSValue *api = [JSValue valueWithNewObjectInContext:g_liveCtx];
-    api[@"nativeVersion"] = @"131.0";
+    api[@"nativeVersion"] = @"132.0";
 
     api[@"log"] = ^(NSString *msg) {
         if (msg) FLog([NSString stringWithFormat:@"⚡[LIVE] %@", msg]);
@@ -16540,51 +16540,99 @@ static void few1n_startCarCloneAttempt(NSString *scene) {
     [self present:ac];
 }
 
-// v114.88: Y5 harita + GIR-CIK (kullanici istegi: otomatik VE manuel sure).
-// Harita yuklendikten sonra gir-cik modu: 0=Kapali, 1=Otomatik(hazir-bekle,
-// donmaz), 2=Manuel(sabit sure). Ek olarak 'Elle Numara' ile ekstra harita
-// tipleri denenebilir. Yukleme yolu: pn_loadLevelInt(idx) (calisan Y5).
-- (void)y5LoadIdx:(int)idx label:(NSString*)title {
-    if (!pn_loadLevelInt) { [self simpleAlert:@"🗺️ Harita" msg:@"LoadLevel(int) yok."]; return; }
-    NSString *rn = (g_lastRoomName[0]) ? [NSString stringWithUTF8String:g_lastRoomName] : nil;
-    // v116.4: g_lastRoomName bossa CANLI oda adini oku — gir-cik'in sarti, bossa cik-gir
-    // hic tetiklenmez ve oda 'Baglaniyor'da kalir.
-    if (rn.length == 0 && pn_getCurrentRoom && rinfo_getName) {
-        @try { void* room = pn_getCurrentRoom(); if (ptrOk(room)) { NSString *live = readStr(rinfo_getName(room));
-            if (live.length > 0) { rn = live; strncpy(g_lastRoomName, live.UTF8String, sizeof(g_lastRoomName)-1); g_lastRoomName[sizeof(g_lastRoomName)-1]='\0'; } } } @catch (...) {}
+static void few1n_pnFlush(void) {
+    static void *mFlush = NULL;
+    if (!mFlush) mFlush = few1n_resolveOn(few1n_photonNetworkClass(), "SendAllOutgoingCommands", 0);
+    if (mFlush && i_runtime_invoke) {
+        @try { few1n_safeInvoke(mFlush, NULL, NULL); } @catch (...) {}
     }
-    few1n_claimMaster();
-    if (pn_setAutomaticallySyncScene) { @try { pn_setAutomaticallySyncScene(true); } @catch (...) {} }
-    // v116.1: GERCEK MASTER kontrol. Master DEGILSEN LoadLevel sadece SENDE calisir,
-    // digerleri gelmez, sen desync olup ODA DONAR (kullanici raporu). Uyar.
-    BOOL amMaster = few1n_amRealMaster();
-    if (!amMaster) {
-        UIAlertController *w = [UIAlertController alertControllerWithTitle:@"⚠️ Master Değilsin"
-            message:[NSString stringWithFormat:@"'%@' YÜKLENİRSE sadece SENDE değişir, diğerleri gelmez ve oda DONAR (desync). Haritanın herkeste değişmesi için odanın GERÇEK master'ı olman şart — kendi kurduğun boş odada dene.\n\nYine de sadece kendinde yüklemek ister misin?", title]
-            preferredStyle:UIAlertControllerStyleAlert];
-        [w addAction:[UIAlertAction actionWithTitle:@"Vazgeç" style:UIAlertActionStyleCancel handler:nil]];
-        [w addAction:[UIAlertAction actionWithTitle:@"Yine de yükle (sadece bende)" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*a){
-            // v116.2: sadece yerel yukle — REJOIN YOK. Master degilken cik-gir yapinca
-            // 'baglaniyor'da takiliyordu; artik sadece kendi sahnen degisir, takilma yok.
-            @try { pn_loadLevelInt(idx); } @catch (...) {}
-            few1n_forceSceneLoadComplete();   // v116.5: NewSceneLoaded + overlay kapat
-        }]];
-        [self present:w];
+}
+
+static void few1n_turboRejoinLoop(NSString *roomName, int triesLeft) {
+    if (!roomName || roomName.length == 0 || triesLeft <= 0) return;
+    if (pn_getInRoom && pn_getInRoom()) {
+        FLog(@"✅ [Y5 Turbo] Odaya geri girildi — yeni harita + araç hazır!");
         return;
     }
-    // v116.5: GERCEK MASTER. LoadLevel oda 'curScn' prop'unu ayarlar (herkes yeni haritaya gelir)
-    // AMA master'in ekrani 'Baglaniyor'da takilir; oda ancak biri girince aciliyordu. GIR-CIK
-    // ise yaramadi (kullanici). YENI YONTEM (dump analizi): LoadLevel'den sonra PUN'un kendi
-    // tamamlama adimini ELLE tetikle -> few1n_forceSceneLoadComplete() NewSceneLoaded()'i cagirir
-    // (loadingLevelAndPausedNetwork=false + kuyruk=true, tam oyuncu girince olan sey) ve gorunen
-    // HR_LoadingScreen overlay'ini kapatir. Kimseyi beklemeden oda acilir. Odada KALINIR (cik-gir yok).
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4*NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        @try { pn_loadLevelInt(idx); } @catch (...) {}
-        FLog([NSString stringWithFormat:@"🗺️ [Y5] MASTER LoadLevel(%d) '%@' — NewSceneLoaded ile aciliyor (gir-cik YOK)", idx, title]);
-        few1n_forceSceneLoadComplete();   // NewSceneLoaded + overlay kapat -> 'Baglaniyor' cozulur
+    if (pn_getConnReady && pn_getConnReady() && pn_joinRoom) {
+        @try {
+            void *ns = mkStr(roomName);
+            if (ns) pn_joinRoom(ns, NULL);
+            few1n_pnFlush();
+        } @catch (...) {}
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        few1n_turboRejoinLoop(roomName, triesLeft - 1);
     });
-    (void)rn;
-    [self simpleAlert:@"🗺️ Yüklendi" msg:[NSString stringWithFormat:@"%@ (#%d) yükleniyor. Master sensin — oda birkaç saniyede KENDİLİĞİNDEN açılır, kimseyi beklemezsin (yeni yöntem). Yanlış harita geldiyse #numarayı söyle.", title, idx]];
+}
+
+// v132.0: Native ActionSheet Harita Değiştir + Turbo Çok Oyunculu Gir-Çık (450ms)
+- (void)y5LoadIdx:(int)idx label:(NSString*)title {
+    if (!pn_loadLevelInt) { [self simpleAlert:@"🗺️ Harita" msg:@"LoadLevel(int) yok."]; return; }
+    NSString *rn = nil;
+    if (pn_getCurrentRoom && rinfo_getName) {
+        @try {
+            void* room = pn_getCurrentRoom();
+            if (ptrOk(room)) {
+                NSString *live = readStr(rinfo_getName(room));
+                if (live.length > 0) {
+                    rn = live;
+                    strncpy(g_lastRoomName, live.UTF8String, sizeof(g_lastRoomName)-1);
+                    g_lastRoomName[sizeof(g_lastRoomName)-1] = '\0';
+                }
+            }
+        } @catch (...) {}
+    }
+    if (rn.length == 0 && g_lastRoomName[0]) rn = [NSString stringWithUTF8String:g_lastRoomName];
+
+    int plyCount = 1;
+    if (pn_getPlayerList) {
+        @try {
+            void *arr = pn_getPlayerList();
+            if (ptrOk(arr)) {
+                int c = *(int*)((uintptr_t)arr + 0x18);
+                if (c > 0 && c < 128) plyCount = c;
+            }
+        } @catch (...) {}
+    }
+
+    BOOL alreadyMaster = few1n_amRealMaster();
+    if (!alreadyMaster) {
+        few1n_claimMaster();
+        few1n_pnFlush();
+    }
+    if (pn_setAutomaticallySyncScene) { @try { pn_setAutomaticallySyncScene(true); } @catch (...) {} }
+
+    NSString *rnCopy = [rn copy];
+    NSString *titleCopy = [title copy];
+    double startDelay = alreadyMaster ? 0.02 : 0.45;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(startDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (pn_setAutomaticallySyncScene) { @try { pn_setAutomaticallySyncScene(true); } @catch (...) {} }
+        @try { pn_loadLevelInt(idx); } @catch (...) {}
+        few1n_pnFlush();
+        if (pn_setMessageQueueRunning) { @try { pn_setMessageQueueRunning(true); } @catch (...) {} }
+        few1n_pnFlush();
+        few1n_forceSceneLoadComplete();
+
+        if (plyCount >= 2 && rnCopy.length > 0 && pn_leaveRoom && pn_joinRoom) {
+            FLog([NSString stringWithFormat:@"⚡ [Y5 Turbo] LoadLevel(%d) '%@' + 450ms gir-çık (%d kişi)", idx, titleCopy, plyCount]);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (pn_setMessageQueueRunning) { @try { pn_setMessageQueueRunning(true); } @catch (...) {} }
+                few1n_pnFlush();
+                if (pn_getInRoom && pn_getInRoom()) {
+                    @try { pn_leaveRoom(false); } @catch (...) {}
+                    few1n_pnFlush();
+                }
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    few1n_turboRejoinLoop(rnCopy, 80);
+                });
+            });
+        } else {
+            FLog([NSString stringWithFormat:@"⚡ [Y5 Turbo] LoadLevel(%d) '%@' (Tek başınasın, direkt geçiş)", idx, titleCopy]);
+        }
+    });
+    [self showToast:[NSString stringWithFormat:@"🗺️ %@ yükleniyor...", title]];
 }
 // v130.0: Oyundaki ham İngilizce harita/hava adlarını birebir Türkçeye çevirir
 static NSString* few1n_trMapLabel(NSString *raw) {
