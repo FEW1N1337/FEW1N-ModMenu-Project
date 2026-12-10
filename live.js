@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.51 — ⚡ ULTRA HIZLI TÜRKÇE HARİTA (220ms) + TEK BUTON
+// FEW1N LIVE OTA SCRIPT (live.js) v6.52 — 🔑 ODADAYKEN ŞİFRE + İSİM DEĞİŞTİR (OTO MASTER)
 // ============================================================================
 
-FEW1N.setMeta("6.51", "⚡ Ultra Hızlı Türkçe Harita Geçişi (220ms Gir-Çık / 80ms Join) + Eski Harita Butonu Gizlendi");
+FEW1N.setMeta("6.52", "🔑 Odadayken Oto-Master Şifre Koy/Kaldır + Yeni İsim & Şifreyle Hızlı Oda Yenile");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -35,6 +35,8 @@ var g_mapTriggeredJoin   = false;
 var g_mapForcedSpawn     = false;
 var g_pendingMapLoad     = null;
 var g_mapAutoRejoin      = null;
+var g_pendingRoomPwd     = null;
+var g_pendingRoomRecreate = null;
 var g_trMapMenuOpen      = false;
 var g_trMapItems         = [];
 var g_keepRoomTopOn  = false;
@@ -100,7 +102,8 @@ function hasAnyActiveLiveJob() {
     if (g_antiKickOtaOn || g_rainbowPaintOn || g_policePaintOn || g_autoTrOn || g_autoOutTrOn ||
         g_keepRoomTopOn || g_turboRoomOn || g_sniperOn || g_joinTestRoom !== "" ||
         g_joinLeaveWait > 0 || g_joinRestoreTick > 0 || g_otaOrbitMode > 0 ||
-        g_mapUnfreezeUntilMs > 0 || g_pendingMapLoad !== null || g_mapAutoRejoin !== null) return true;
+        g_mapUnfreezeUntilMs > 0 || g_pendingMapLoad !== null || g_mapAutoRejoin !== null ||
+        g_pendingRoomPwd !== null || g_pendingRoomRecreate !== null) return true;
     if (g_autoBanVkOn) {
         var b = (typeof loadPermBans === "function") ? loadPermBans() : [];
         if (b && b.length > 0) return true;
@@ -1675,11 +1678,159 @@ if (parseFloat(FEW1N.nativeVersion || "0") < 132.0) {
     });
 }
 
+// 🔑 ODADAYKEN ŞİFRE KOY / KALDIR (OTO MASTER) + İSİM & ŞİFREYLE HIZLI YENİDEN KUR (v6.52)
+function applyRoomPasswordNow(pwd) {
+    var cleanPwd = String(pwd || "");
+    var ok = false;
+    try { if (FEW1N.setRoomProp) ok = !!FEW1N.setRoomProp("pWd", cleanPwd, false); } catch (e) {}
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+    if (ok) {
+        FEW1N.log("🔑 Oda şifresi güncellendi: " + (cleanPwd.length > 0 ? ("*** (" + cleanPwd.length + " hane)") : "ŞİFRESİZ"));
+        FEW1N.alert(
+            cleanPwd.length > 0 ? "🔒 Oda Şifrelendi!" : "🔓 Oda Şifresi Kaldırıldı!",
+            cleanPwd.length > 0 ? ("Yeni oda şifresi: " + cleanPwd + "\n(Lobide herkeste kilitli görünür)") : "Oda artık şifresiz (herkes girebilir)."
+        );
+    } else {
+        FEW1N.alert("⚠️ Şifre Değiştirilemedi", "Odada olduğundan emin ol.");
+    }
+}
+
+function stepPendingRoomPwd() {
+    if (!g_pendingRoomPwd) return;
+    var p = g_pendingRoomPwd;
+    var now = Date.now();
+    var isMaster = false;
+    try { isMaster = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsMasterClient", []); } catch (e) {}
+    if (isMaster || now >= p.deadlineMs) {
+        g_pendingRoomPwd = null;
+        syncLiveTickActive();
+        applyRoomPasswordNow(p.pwd);
+    }
+}
+
+function stepPendingRoomRecreate() {
+    if (!g_pendingRoomRecreate) return;
+    var rc = g_pendingRoomRecreate;
+    var now = Date.now();
+    if (now > rc.deadlineMs) {
+        g_pendingRoomRecreate = null;
+        syncLiveTickActive();
+        return;
+    }
+    var inRoom = false;
+    var ready = false;
+    try { inRoom = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", []); } catch (e) {}
+    try { ready = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsConnectedAndReady", []); } catch (e) {}
+
+    if (rc.stage === 1) {
+        if (!inRoom) {
+            rc.stage = 2;
+            rc.lastTryMs = 0;
+        }
+        return;
+    }
+    if (rc.stage === 2) {
+        if (inRoom) {
+            // Yeni odaya girildi -> şifre istendiyse hemen uygula!
+            var pwd = rc.pwd;
+            g_pendingRoomRecreate = null;
+            syncLiveTickActive();
+            if (pwd && pwd.length > 0) {
+                try { if (FEW1N.setRoomProp) FEW1N.setRoomProp("pWd", pwd, false); } catch (e) {}
+                try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+            }
+            FEW1N.log("✅ Yeni oda kuruldu: " + rc.name + (pwd ? " (Şifreli)" : " (Şifresiz)"));
+            return;
+        }
+        if (ready && (now - rc.lastTryMs) >= 350) {
+            rc.lastTryMs = now;
+            var tp = FEW1N.invoke("", "System", "Type", "GetType", ["Photon.Realtime.RoomOptions, PhotonRealtime"]);
+            if (!tp || String(tp).indexOf("@0x") !== 0) tp = FEW1N.invoke("", "System", "Type", "GetType", ["Photon.Realtime.RoomOptions"]);
+            var opts = null;
+            if (tp && String(tp).indexOf("@0x") === 0) {
+                opts = FEW1N.invoke("", "System", "Activator", "CreateInstance", [tp]);
+                if (opts && String(opts).indexOf("@0x") === 0) {
+                    FEW1N.invoke(opts, "Photon.Realtime", "RoomOptions", "set_IsVisible", [true]);
+                    FEW1N.invoke(opts, "Photon.Realtime", "RoomOptions", "set_IsOpen", [true]);
+                    FEW1N.invoke(opts, "Photon.Realtime", "RoomOptions", "set_PublishUserId", [true]);
+                    if (FEW1N.writeInt) {
+                        FEW1N.writeInt(opts, 0x14, 31);
+                        FEW1N.writeInt(opts, 0x1C, 0);
+                    }
+                }
+            }
+            var seed = (Date.now() & 0xFFFF) ^ (++g_turboRoomSeq);
+            var uniq = "";
+            for (var i = 0; i < 4; i++) uniq += kTurboZw[(seed >> (i * 2)) & 3];
+            FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "CreateRoom", [rc.name + uniq, opts, null, null]);
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+        }
+    }
+}
+
+addBtnIn("ODA", "ota_room_pwd_auto", "🔑 Odadayken Şifre Koy / Kaldır (Oto Master)", "gold", function () {
+    if (!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", [])) {
+        FEW1N.alert("⚠️ Odada Değilsin", "Önce bir odaya gir.");
+        return;
+    }
+    FEW1N.prompt("🔑 Oda Şifresi Koy / Kaldır",
+        "Yeni şifreyi yaz (boş bırakıp tamam dersen oda şifresiz olur).\nMaster değilsen önce otomatik Master alınır:",
+        "Örn: 1234 (boş = şifresiz)", "", function (txt) {
+            var pwd = String(txt || "").trim();
+            var isMaster = false;
+            try { isMaster = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_IsMasterClient", []); } catch (e) {}
+            if (!isMaster) {
+                try {
+                    var lp = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_LocalPlayer", []);
+                    if (lp && String(lp).indexOf("@0x") === 0) {
+                        FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SetMasterClient", [lp]);
+                        FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []);
+                    }
+                } catch (e) {}
+                g_pendingRoomPwd = { pwd: pwd, deadlineMs: Date.now() + 500 };
+                syncLiveTickActive();
+                return;
+            }
+            applyRoomPasswordNow(pwd);
+        });
+});
+
+addBtnIn("ODA", "ota_room_rename_pwd", "🔄 Odadayken İsim + Şifre Değiştir (Yeniden Kur)", "cyan", function () {
+    var defVal = FEW1N.getPref ? FEW1N.getPref("rename_pwd_last", "【★ FEW1N ★】 | 1234") : "【★ FEW1N ★】 | 1234";
+    FEW1N.prompt("🔄 Yeni Oda İsmi + Şifre",
+        "Yeni oda adını yaz (şifreli olsun istersen sonuna | şifre ekle):\n• Şifresiz:  【★ FEW1N ★】\n• Şifreli:   【★ FEW1N ★】 | 1234\n\nOdadan çıkıp ~2sn içinde yeni isimle 31 kişilik oda açar:",
+        "Yeni İsim | Şifre", defVal, function (txt) {
+            var raw = String(txt || "").trim();
+            if (!raw) return;
+            if (FEW1N.setPref) FEW1N.setPref("rename_pwd_last", raw);
+            var parts = raw.split("|");
+            var newName = (parts[0] || "FEW1N").trim();
+            var newPwd  = (parts.length > 1) ? parts[1].trim() : "";
+            var inRoom = false;
+            try { inRoom = !!FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "get_InRoom", []); } catch (e) {}
+            if (inRoom) {
+                try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LeaveRoom", [false]); } catch (e) {}
+                try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+            }
+            g_pendingRoomRecreate = {
+                name: newName,
+                pwd: newPwd,
+                stage: inRoom ? 1 : 2,
+                deadlineMs: Date.now() + 14000,
+                lastTryMs: 0
+            };
+            syncLiveTickActive();
+            FEW1N.log("🔄 Oda yenileniyor -> İsim: " + newName + (newPwd ? (" | Şifre: " + newPwd) : " (Şifresiz)"));
+        });
+});
+
 if (FEW1N.onTick) {
     FEW1N.onTick(function () {
         if (g_pendingMapLoad) stepPendingMapLoad();
         if (g_mapAutoRejoin) stepMapAutoRejoin();
         if (g_mapUnfreezeUntilMs > 0) stepMapUnfreeze();
+        if (g_pendingRoomPwd) stepPendingRoomPwd();
+        if (g_pendingRoomRecreate) stepPendingRoomRecreate();
         if (!g_turboRoomOn) return;
         stepTurboRoom();
     });
