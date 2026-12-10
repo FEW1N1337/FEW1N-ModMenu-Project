@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.56 — 🗺️ OYUNDAKİ BİREBİR TÜRKÇE HARİTA İSİMLERİ (+0xA0 FALLBACK)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.57 — 🗺️ 17/17 TAM TÜRKÇE HARİTA (FREEROAM → DRİFT YERİ)
 // ============================================================================
 
-FEW1N.setMeta("6.56", "🗺️ Oyundaki Birebir Türkçe Harita İsimleri (LocalizedString + 0xA0 Yedek + Şeffaf Pencere)");
+FEW1N.setMeta("6.57", "🗺️ 17/17 Tam Türkçe Harita İsimleri (Freeroam → Drift Yeri + Şeffaf Pencere + 220ms Turbo)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1318,7 +1318,7 @@ function translateMapNameTr(raw) {
     if (/highway|freeway|autobahn|motorway|expressway/.test(low)) parts.push("🛣️ Otoyol");
     else if (/desert|canyon|sand|sahara/.test(low)) parts.push("🏜️ Çöl");
     else if (/forest|wood|jungle|pine/.test(low)) parts.push("🌲 Orman");
-    else if (/drift|place/.test(low)) parts.push("💨 Drift Yeri");
+    else if (/drift|place|freeroam/.test(low)) parts.push("💨 Drift Yeri");
     else if (/downtown|city|town|urban|metro/.test(low)) parts.push("🏙️ Şehir");
     else if (/port|harbor|harbour|dock|ship/.test(low)) parts.push("⚓ Liman");
     else if (/offroad|off_road|off-road|dirt|mud|rally/.test(low)) parts.push("⛰️ Arazi");
@@ -1587,7 +1587,7 @@ function mapColorForRaw(raw) {
     if (/highway|freeway|autobahn|motorway/.test(low)) return "cyan";
     if (/desert|canyon|sand/.test(low)) return "gold";
     if (/forest|wood|jungle/.test(low)) return "green";
-    if (/drift|place|track|parking/.test(low)) return "red";
+    if (/drift|place|freeroam|track|parking/.test(low)) return "red";
     return "white";
 }
 
