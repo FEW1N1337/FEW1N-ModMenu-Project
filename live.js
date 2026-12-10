@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.61 — 🕵️ GİZLİ & TÜM ARAÇLARI AÇ + ŞEFFAF ARAÇ SEÇİCİ
+// FEW1N LIVE OTA SCRIPT (live.js) v6.60 — 🔄 2+ KİŞİLİK ODALARDA KESİN GİR-ÇIK FIX
 // ============================================================================
 
-FEW1N.setMeta("6.61", "🕵️ Gizli & Tüm Araçları Aç (PlayerCars + CarManager) + Şeffaf Pencereden Tek Tık Araç Seç");
+FEW1N.setMeta("6.60", "🔄 2 Kişilik Odada Gir-Çık Tetiklenmeme Bug'ı Düzeltildi (FEW1N.players = diğer oyuncular >= 1)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1921,129 +1921,14 @@ if (FEW1N.onTick) {
 // ============================================================================
 // 🎨 MODİFİYE, PLAKA & GARAJ (🎨 Sütununa Yerleştirilir — HERKESTE GÖRÜNÜR)
 // ============================================================================
-// 🕵️ PlayerCars.gjy().cars[] canlı okuyucu (lobide görünmeyen gizli/VIP araçlar dahil!)
-function readAllPlayerCarsLive() {
-    var out = [];
-    try {
-        var pc = FEW1N.invoke("", "", "PlayerCars", "gjy", []);
-        if (!pc || String(pc).indexOf("@0x") !== 0) return out;
-        var arr = FEW1N.readPtr ? FEW1N.readPtr(pc, 0x30) : "";
-        if (!arr || String(arr).indexOf("@0x") !== 0) return out;
-        var cnt = FEW1N.readInt ? FEW1N.readInt(arr, 0x18) : 0;
-        if (cnt <= 0 || cnt > 300) return out;
-        for (var i = 0; i < cnt; i++) {
-            var carObj = FEW1N.readPtr(arr, 0x20 + i * 8);
-            if (!carObj || String(carObj).indexOf("@0x") !== 0) continue;
-            var nm = FEW1N.readStr ? String(FEW1N.readStr(carObj, 0x10) || "").trim() : "";
-            var unl = FEW1N.readBool ? !!FEW1N.readBool(carObj, 0x18) : true;
-            var prc = FEW1N.readInt ? FEW1N.readInt(carObj, 0x1C) : 0;
-            out.push({ idx: i, ptr: carObj, name: nm || ("Araç #" + i), unlocked: unl, price: prc });
-        }
-    } catch (e) {}
-    return out;
-}
-
-function unlockAllCarsEverywhere() {
-    var pcUnlocked = 0;
-    var cars = readAllPlayerCarsLive();
-    for (var i = 0; i < cars.length; i++) {
-        try {
-            if (FEW1N.writeBool) FEW1N.writeBool(cars[i].ptr, 0x18, true); // unlocked = true
-            if (FEW1N.writeInt)  FEW1N.writeInt(cars[i].ptr, 0x1C, 0);     // price = 0
-            pcUnlocked++;
-        } catch (e) {}
+addBtnIn("🎨", "unlock_all_cars", "🔓 Garajdaki TÜM Arabaları Aç (Seç & Sür)", "green", function () {
+    var cm = FEW1N.invoke("", "", "CarManager", "gms", []);
+    if (!cm) { FEW1N.alert("⚠️", "CarManager bulunamadı."); return; }
+    var cnt = 0;
+    for (var id = 0; id <= 150; id++) {
+        if (FEW1N.invoke(cm, "", "CarManager", "gng", [id, true, ""])) cnt++;
     }
-    var cm = null;
-    try { cm = FEW1N.invoke("", "", "CarManager", "gms", []); } catch (e) {}
-    var cmCnt = 0;
-    var maxId = Math.max(150, cars.length + 20);
-    if (cm && String(cm).indexOf("@0x") === 0) {
-        for (var id = 0; id <= maxId; id++) {
-            try { FEW1N.invoke(cm, "", "CarManager", "gng", [id, true, ""]); cmCnt++; } catch (e) {}
-        }
-    }
-    return { total: cars.length, pcUnlocked: pcUnlocked, cmCnt: cmCnt };
-}
-
-function selectCarByIndexInGarage(idx, name) {
-    // 1) Hem PlayerCars hem CarManager kilidini aç
-    var cars = readAllPlayerCarsLive();
-    for (var i = 0; i < cars.length; i++) {
-        if (cars[i].idx === idx) {
-            try { if (FEW1N.writeBool) FEW1N.writeBool(cars[i].ptr, 0x18, true); } catch (e) {}
-            try { if (FEW1N.writeInt)  FEW1N.writeInt(cars[i].ptr, 0x1C, 0); } catch (e) {}
-            break;
-        }
-    }
-    try {
-        var cm = FEW1N.invoke("", "", "CarManager", "gms", []);
-        if (cm && String(cm).indexOf("@0x") === 0) {
-            FEW1N.invoke(cm, "", "CarManager", "gng", [idx, true, ""]);
-        }
-    } catch (e) {}
-    // 2) PlayerPrefs'e seçili aracı kaydet (odaya girerken bu araçla spawn olur!)
-    try {
-        FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "SetInt", ["SelectedPlayerCarIndex", idx]);
-        FEW1N.invoke("", "UnityEngine", "PlayerPrefs", "Save", []);
-    } catch (e) {}
-    // 3) Garaj / Ana Menüdeysek HR_MainMenuHandler üzerinden aracı ANINDA sahneye çağır!
-    var spawnedInGarage = false;
-    try {
-        var mm = FEW1N.invoke("", "", "HR_MainMenuHandler", "ejj", []);
-        if (mm && String(mm).indexOf("@0x") === 0) {
-            if (FEW1N.writeInt) FEW1N.writeInt(mm, 0x58, idx); // current car index (ixb)
-            FEW1N.invoke(mm, "", "HR_MainMenuHandler", "ijh", [idx]); // SpawnCar(idx)
-            spawnedInGarage = true;
-        }
-    } catch (e) {}
-    FEW1N.log("🚗 Araç seçildi: #" + idx + " (" + name + ") | garajSpawn=" + spawnedInGarage);
-    FEW1N.alert(
-        "🚗 Araç Seçildi: #" + idx,
-        "Model: " + name + "\n\n" +
-        (spawnedInGarage
-            ? "✅ Garajda anında yüklendi — direkt online odaya girip herkeste sürebilirsin!"
-            : "✅ Seçili araç kaydedildi — yeni odaya girdiğinde veya garaja döndüğünde bu araçla spawn olursun!")
-    );
-}
-
-addBtnIn("🎨", "unlock_all_cars", "🔓 Garajdaki TÜM + Gizli Arabaları Aç (Seç & Sür)", "green", function () {
-    var r = unlockAllCarsEverywhere();
-    FEW1N.alert(
-        "🔓 Tüm + Gizli Arabalar Açıldı!",
-        "• PlayerCars listesi: " + r.pcUnlocked + " araç (unlocked=true, fiyat=0)\n" +
-        "• CarManager: 0–" + (r.cmCnt > 0 ? (r.cmCnt - 1) : 150) + " arası tüm ID'ler açıldı!\n\n" +
-        "Lobide oklarla görünmeyen gizli araçları seçmek için hemen alttaki '🕵️ Gizli & Tüm Araçlar Listesi' butonunu kullan!"
-    );
-});
-
-addBtnIn("🎨", "ota_hidden_car_picker", "🕵️ Gizli & Tüm Araçlar Listesi (Şeffaf Pencere)", "gold", function () {
-    var cars = readAllPlayerCarsLive();
-    if (cars.length === 0) {
-        FEW1N.alert("⚠️ Araç Listesi Okunamadı", "Önce Ana Menü / Garaj ekranına girip tekrar bas.");
-        return;
-    }
-    var list = [];
-    for (var i = 0; i < cars.length; i++) {
-        var c = cars[i];
-        var tag = c.unlocked ? "🚗" : "🔒→🔓";
-        var col = c.unlocked ? "cyan" : "gold";
-        list.push({ title: tag + " #" + c.idx + " — " + c.name, color: col });
-    }
-    if (FEW1N.pickList) {
-        FEW1N.pickList("🕵️ Gizli & Tüm Araçlar (" + cars.length + " Araç)", list, function (pickedIdx) {
-            var k = Number(pickedIdx);
-            if (!isNaN(k) && k >= 0 && k < cars.length) {
-                selectCarByIndexInGarage(cars[k].idx, cars[k].name);
-            }
-        });
-    } else {
-        var lines = [];
-        for (var j = 0; j < cars.length; j++) lines.push(cars[j].idx + " = " + cars[j].name);
-        FEW1N.prompt("🕵️ Araç ID Seç", "Araç numarasını yaz:\n\n" + lines.slice(0, 30).join("\n"), "0-" + (cars.length - 1), "0", function (txt) {
-            var n = parseInt(String(txt || "").trim(), 10);
-            if (!isNaN(n) && n >= 0 && n < cars.length) selectCarByIndexInGarage(cars[n].idx, cars[n].name);
-        });
-    }
+    FEW1N.alert("🔓 Tüm Arabalar Açıldı!", "0–150 arası araç ID'leri CarManager'da açıldı (" + cnt + ").\nGarajda istediğin arabayı seçip online odaya girebilirsin!");
 });
 
 addBtnIn("🎨", "steal_car_model", "🚗 Başkasının Araba Kasasını Çal (Garajda Aç!)", "red", function () {
