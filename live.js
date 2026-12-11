@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.61 — 🚗 CANLI TRAFİK SLIDER ANINDA ETKİ (HR_TrafficPooling LIVE)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.62 — 🧬 MODİFİYEMİ HERKESE KLONLA + HARİTA DEĞİŞİNCE OTO KLONLA
 // ============================================================================
 
-FEW1N.setMeta("6.61", "🚗 Trafik Slider Anında Etki Fix (Oto Master + HR_TrafficPooling canlı carCount/speed/aggression + RoomProps)");
+FEW1N.setMeta("6.62", "🧬 Modifiyemi Odadaki Herkese / Seçili Kişiye Klonla + Harita Değişince / Yeni Oyuncu Gelince Oto Klonla (HERKESTE)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1970,6 +1970,133 @@ addBtnIn("🎨", "steal_full", "🎭 Başkasının Modifiyesini Çal (Kişi Seç
         stealFromActor(act, nm, false);
     });
 });
+
+// ============================================================================
+// 🧬 v6.62: MODİFİYEMİ HERKESE KLONLA + HARİTA DEĞİŞİNCE OTO KLONLA (HERKESTE)
+// ============================================================================
+function getMyTuningZipBytes() {
+    var myTM = getMyTM(true);
+    if (!myTM) return null;
+    var td = FEW1N.invoke(myTM, "", "TuningManager", "eaj", []);
+    var gkb = td ? FEW1N.invoke(td, "", "TuningData", "gkb", []) : "";
+    if (!gkb || gkb.length < 10) return null;
+    var bytes = FEW1N.invoke("", "", "vn", "gst", [gkb]);
+    return bytes ? { myTM: myTM, bytes: bytes } : null;
+}
+
+function cloneMyTuningToTargets(targetActor, targetNick, silent) {
+    var pkg = getMyTuningZipBytes();
+    if (!pkg) {
+        if (!silent) FEW1N.alert("⚠️ Araç Hazır Değil", "Kendi aracının TuningManager verisi okunamadı (odada araca bin).");
+        return 0;
+    }
+    var others = getOtherTMs();
+    var hit = 0;
+    for (var i = 0; i < others.length; i++) {
+        var tm = others[i];
+        if (!tm) continue;
+        if (targetActor > 0 && FEW1N.getOwnerActor(tm) !== targetActor) continue;
+        try {
+            FEW1N.sendRPC(tm, "LoadTuners", 3, [pkg.bytes]); // AllBuffered -> HERKESTE
+            FEW1N.invoke(tm, "", "TuningManager", "LoadTuners", [pkg.bytes]);
+            hit++;
+        } catch (e) {}
+    }
+    if (hit > 0) {
+        try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+        FEW1N.log("🧬 Modifiye Klonlandı: " + hit + " araca LoadTuners (AllBuffered) basıldı!");
+    }
+    if (!silent) {
+        if (hit > 0) {
+            FEW1N.alert("🧬 Modifiye Klonlandı!",
+                (targetActor > 0 ? (targetNick + " aracına") : ("Odadaki " + hit + " oyuncunun aracına")) +
+                " senin tüm modifiyen (boya, krom/neon, jant, kamber, cam, plaka) basıldı — HERKESTE görünür!");
+        } else {
+            FEW1N.alert("⚠️ Hedef Araç Yok", targetActor > 0
+                ? (targetNick + " aracı yüklenmemiş veya odadan çıkmış.")
+                : "Odada şu an başka aktif araç bulunamadı.");
+        }
+    }
+    return hit;
+}
+
+addBtnIn("🎨", "clone_my_tuning_all", "🧬 Modifiyemi Odadaki HERKESE Klonla (Herkeste)", "gold", function () {
+    cloneMyTuningToTargets(0, "", false);
+});
+
+addBtnIn("🎨", "clone_my_tuning_one", "🎯 Modifiyemi Seçili Kişiye Klonla (Kişi Seç)", "cyan", function () {
+    FEW1N.pickPlayer("🎯 Kimin Aracına Modifiyeni Basacaksın?", function (act, nm) {
+        cloneMyTuningToTargets(act, nm, false);
+    });
+});
+
+var g_autoCloneTuningOn  = false;
+var g_autoCloneTick      = 0;
+var g_autoCloneLastMyTM  = "";
+var g_autoCloneDoneTMs   = {};
+
+if ((_origAddTog || _origAddTogIn) && FEW1N.onTick) {
+    var _acCur = addTogIn(
+        "🎨",
+        "auto_clone_tuning_map",
+        "🔄 Harita Değişince Oto Herkese Klonla (Herkeste)",
+        "Harita değiştiğinde veya yeni oyuncu girdiğinde senin modifiyeni otomatik herkese basar",
+        false,
+        function (isOn) {
+            g_autoCloneTuningOn = !!isOn;
+            g_autoCloneDoneTMs = {};
+            g_autoCloneLastMyTM = "";
+            if (g_autoCloneTuningOn) {
+                var n = cloneMyTuningToTargets(0, "", true);
+                if (n > 0) {
+                    var ot = getOtherTMs();
+                    for (var i = 0; i < ot.length; i++) g_autoCloneDoneTMs[ot[i]] = true;
+                }
+            }
+        }
+    );
+    g_autoCloneTuningOn = !!_acCur;
+
+    FEW1N.onTick(function () {
+        if (!g_autoCloneTuningOn) return;
+        g_autoCloneTick++;
+        if (g_autoCloneTick % 8 !== 0) return; // ~2.4sn'de bir kontrol (sifir lag)
+        var myTM = getMyTM(false);
+        if (!myTM) {
+            // Harita yukleniyor / arac henuz spawn olmadi -> yeni sahneye hazirlan
+            g_autoCloneLastMyTM = "";
+            g_autoCloneDoneTMs = {};
+            return;
+        }
+        if (myTM !== g_autoCloneLastMyTM) {
+            // Harita degisti veya yeni araca gecildi -> tum oyunculari yeniden klonla
+            g_autoCloneLastMyTM = myTM;
+            g_autoCloneDoneTMs = {};
+        }
+        var others = getOtherTMs();
+        if (!others || others.length === 0) return;
+        var pending = [];
+        for (var i = 0; i < others.length; i++) {
+            if (others[i] && !g_autoCloneDoneTMs[others[i]]) pending.push(others[i]);
+        }
+        if (pending.length === 0) return;
+        var pkg = getMyTuningZipBytes();
+        if (!pkg) return;
+        var sent = 0;
+        for (var j = 0; j < pending.length; j++) {
+            try {
+                FEW1N.sendRPC(pending[j], "LoadTuners", 3, [pkg.bytes]);
+                FEW1N.invoke(pending[j], "", "TuningManager", "LoadTuners", [pkg.bytes]);
+                g_autoCloneDoneTMs[pending[j]] = true;
+                sent++;
+            } catch (e) {}
+        }
+        if (sent > 0) {
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+            FEW1N.log("🔄 Oto Klon: " + sent + " yeni/harita-değişen araca modifiyen basıldı!");
+        }
+    });
+}
 
 addBtnIn("🎨", "steal_plate", "🪪 Başkasının Plakasını Çal (Kişi Seç)", "cyan", function () {
     FEW1N.pickPlayer("🪪 Kimin Plakasını Çalacaksın?", function (act, nm) {
