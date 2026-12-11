@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.61 — 🚗 CANLI TRAFİK SLIDER ANINDA ETKİ (HR_TrafficPooling LIVE)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.62 — 🧬 3D ARABA KLONLA (InstantiateRoomObject) + HEDEF ARACI SİL (DestroyPlayerObjects)
 // ============================================================================
 
-FEW1N.setMeta("6.61", "🚗 Trafik Slider Anında Etki Fix (Oto Master + HR_TrafficPooling canlı carCount/speed/aggression + RoomProps)");
+FEW1N.setMeta("6.62", "🧬 3D Arabamı Oda Nesnesi Olarak Klonla (InstantiateRoomObject) + Hedefin Arabasını Sil (DestroyPlayerObjects) + Yerine Koy (HERKESTE)");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1968,6 +1968,147 @@ addBtnIn("🎨", "steal_car_model", "🚗 Başkasının Araba Kasasını Çal (G
 addBtnIn("🎨", "steal_full", "🎭 Başkasının Modifiyesini Çal (Kişi Seç)", "gold", function () {
     FEW1N.pickPlayer("🎭 Kimin Modifiyesini Çalacaksın?", function (act, nm) {
         stealFromActor(act, nm, false);
+    });
+});
+
+// ============================================================================
+// 🧬 v6.62: 3D ARABA KLONLA (InstantiateRoomObject) + HEDEF ARACI SİL (DestroyPlayerObjects)
+// ============================================================================
+function getMyCarPrefabCandidates() {
+    var cands = [];
+    var seen = {};
+    function pushName(raw) {
+        var s = String(raw || "").replace(/\(Clone\)/gi, "").trim();
+        if (!s) return;
+        var tries = [s, "Player Vehicles/" + s, "PlayerCars/" + s, "Cars/" + s];
+        for (var i = 0; i < tries.length; i++) {
+            if (!seen[tries[i]]) { seen[tries[i]] = true; cands.push(tries[i]); }
+        }
+    }
+    try {
+        var phs = FEW1N.findObjects ? (FEW1N.findObjects("", "HR_PlayerHandler") || []) : [];
+        for (var i = 0; i < phs.length; i++) {
+            if (!FEW1N.isMine || !FEW1N.isMine(phs[i])) continue;
+            var go = FEW1N.invoke(phs[i], "UnityEngine", "Component", "get_gameObject", []);
+            if (go && String(go).indexOf("@0x") === 0) {
+                pushName(FEW1N.invoke(go, "UnityEngine", "Object", "get_name", []));
+            }
+            if (FEW1N.readStr) pushName(FEW1N.readStr(phs[i], 0x30)); // VehicleName
+        }
+    } catch (e) {}
+    try {
+        var myTM = getMyTM(true);
+        if (myTM) {
+            var go2 = FEW1N.invoke(myTM, "UnityEngine", "Component", "get_gameObject", []);
+            if (go2 && String(go2).indexOf("@0x") === 0) {
+                pushName(FEW1N.invoke(go2, "UnityEngine", "Object", "get_name", []));
+            }
+        }
+    } catch (e) {}
+    return cands;
+}
+
+function spawnMy3DCarRoomObject(pos, useRoomObj) {
+    try { if (FEW1N.claimMaster) FEW1N.claimMaster(); } catch (e) {}
+    var cands = getMyCarPrefabCandidates();
+    if (cands.length === 0) return { ok: false, prefab: "", err: "Kendi aracının prefab adı okunamadı (odada araca bin)." };
+    var p = { x: Number(pos.x) || 0, y: (Number(pos.y) || 0) + 0.3, z: Number(pos.z) || 0 };
+    var rot = { x: 0, y: 0, z: 0, w: 1 };
+    var method = useRoomObj ? "InstantiateRoomObject" : "Instantiate";
+    var spawned = "";
+    var usedPrefab = "";
+    for (var i = 0; i < cands.length; i++) {
+        try {
+            var res = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", method, [cands[i], p, rot, 0, null]);
+            if (res && String(res).indexOf("@0x") === 0) {
+                spawned = String(res);
+                usedPrefab = cands[i];
+                break;
+            }
+        } catch (e) {}
+    }
+    if (!spawned && useRoomObj) {
+        // Yedek: normal PhotonNetwork.Instantiate
+        for (var j = 0; j < cands.length; j++) {
+            try {
+                var res2 = FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "Instantiate", [cands[j], p, rot, 0, null]);
+                if (res2 && String(res2).indexOf("@0x") === 0) {
+                    spawned = String(res2);
+                    usedPrefab = cands[j] + " (Instantiate)";
+                    break;
+                }
+            } catch (e) {}
+        }
+    }
+    if (spawned) {
+        // Kendi modifiyeni (boya/plaka/jant) yeni doğan 3D klona da bas!
+        try {
+            var myTM = getMyTM(true);
+            var td = myTM ? FEW1N.invoke(myTM, "", "TuningManager", "eaj", []) : "";
+            var gkb = td ? FEW1N.invoke(td, "", "TuningData", "gkb", []) : "";
+            var bytes = (gkb && gkb.length > 10) ? FEW1N.invoke("", "", "vn", "gst", [gkb]) : "";
+            var newTM = FEW1N.invoke(spawned, "UnityEngine", "GameObject", "GetComponentInChildren", []);
+            if (bytes && FEW1N.sendRPC) {
+                FEW1N.sendRPC(spawned, "LoadTuners", 3, [bytes]);
+            }
+        } catch (e) {}
+        try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+        FEW1N.log("🧬 3D Araba Klonlandı (" + usedPrefab + ") @ " + Math.round(p.x) + "," + Math.round(p.y) + "," + Math.round(p.z));
+        return { ok: true, prefab: usedPrefab, obj: spawned };
+    }
+    return { ok: false, prefab: cands[0], err: "Prefab bulunamadı. Denenen ilk ad: " + cands[0] };
+}
+
+function destroyPlayerObjectsByActor(actorNr) {
+    try { if (FEW1N.claimMaster) FEW1N.claimMaster(); } catch (e) {}
+    var ok = false;
+    try {
+        FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "DestroyPlayerObjects", [actorNr]);
+        FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []);
+        ok = true;
+    } catch (e) {}
+    return ok;
+}
+
+addBtnIn("🎨", "clone_3d_car_here", "🧬 3D Arabamı Yanıma Klonla (Oda Nesnesi — HERKESTE)", "gold", function () {
+    var myP = FEW1N.getPos ? FEW1N.getPos() : null;
+    if (!myP) {
+        FEW1N.alert("⚠️ Araç Yok", "Önce odada araca binmelisin.");
+        return;
+    }
+    var r = spawnMy3DCarRoomObject({ x: myP.x + 3.5, y: myP.y + 0.5, z: myP.z }, true);
+    if (r.ok) {
+        FEW1N.alert("🧬 3D Araba Klonlandı!",
+            "Prefab: " + r.prefab + "\n\nSenin gerçek 3D araban Oda Nesnesi (RoomObject) olarak yanına doğuruldu — odadaki HERKES görür ve çık-gir yapsan bile kalır!");
+    } else {
+        FEW1N.alert("⚠️ Klonlanamadı", r.err);
+    }
+});
+
+addBtnIn("🎨", "destroy_player_car_3d", "💥 Seçili Oyuncunun 3D Arabasını Sil (Master — HERKESTE)", "red", function () {
+    FEW1N.pickPlayer("💥 Kimin 3D Arabasını Sileceksin?", function (act, nm) {
+        var ok = destroyPlayerObjectsByActor(act);
+        FEW1N.alert(ok ? "💥 Araç Silindi!" : "⚠️ Başarısız",
+            ok ? (nm + " (Actor #" + act + ") oyuncusunun 3D aracı odadaki herkesten silindi (DestroyPlayerObjects).")
+               : "DestroyPlayerObjects çağrılamadı (Master olmalısın).");
+    });
+});
+
+addBtnIn("🎨", "replace_target_with_my_3d_car", "🔥 Hedefin Arabasını Sil + Benim 3D Arabamı Yerine Koy (HERKESTE)", "cyan", function () {
+    FEW1N.pickPlayer("🔥 Kimin Arabasını Kendi 3D Arabanla Değiştireceksin?", function (act, nm) {
+        var tP = FEW1N.playerPos ? FEW1N.playerPos(act) : null;
+        if (!tP) {
+            FEW1N.alert("⚠️ Konum Yok", nm + " oyuncusunun konumu okunamadı (odada araca binmiş olmalı).");
+            return;
+        }
+        destroyPlayerObjectsByActor(act);
+        var r = spawnMy3DCarRoomObject(tP, true);
+        if (r.ok) {
+            FEW1N.alert("🔥 3D Araç Yerine Konuldu!",
+                nm + " oyuncusunun aracı silindi ve tam konumuna senin 3D araban (" + r.prefab + ") Oda Nesnesi olarak konuldu — HERKESTE!");
+        } else {
+            FEW1N.alert("⚠️ Klonlanamadı", nm + " aracı silindi ama yeni 3D araba doğurulamadı:\n" + r.err);
+        }
     });
 });
 
