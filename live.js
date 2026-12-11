@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.64 — 🧪 HARİTA DEĞİŞTİR (ÇIK-GİR YOK / ARAÇ TAKASI TEST)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.65 — 🧪 ARAÇ TAKASI TEST v2 (ANINDA SPAWN + NetworkPlayerSpawnedRPC)
 // ============================================================================
 
-FEW1N.setMeta("6.64", "🧪 Çık-Gir Olmadan Direkt LoadLevel Test Butonu (Araç Takası Bug Testi) + çalışmayan klon butonları temizlendi");
+FEW1N.setMeta("6.65", "🧪 Araç Takası Test v2: Çık-Gir YOK modunda kendi aracını ilk doğur + NetworkPlayerSpawnedRPC(myViewID) yayınla");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1410,6 +1410,13 @@ function stepMapUnfreeze() {
             }
             FEW1N.log("🚗 [TR Harita] HR_PhotonObserver.OnJoinedRoom tetiklendi!");
         }
+        // Swap Test modunda beklemeden hemen kendi aracini spawn et + NetworkPlayerSpawnedRPC(myViewID) yayinla
+        if (g_mapSwapTestMode && !g_mapForcedSpawn) {
+            g_mapForcedSpawn = true;
+            try { FEW1N.invoke(gp, "", "HR_GamePlayHandler", "eiu", []); } catch (e) {}
+            try { FEW1N.invoke(gp, "", "HR_GamePlayHandler", "eit", []); } catch (e) {}
+            try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+        }
         // Araç hâlâ yoksa doğrudan HR_GamePlayHandler.eiu() (SpawnPlayer) + eit() çağır!
         if (!hasCar && !g_mapForcedSpawn && (g_mapUnfreezeUntilMs - now) <= 6000) {
             g_mapForcedSpawn = true;
@@ -1417,6 +1424,22 @@ function stepMapUnfreeze() {
             try { FEW1N.invoke(gp, "", "HR_GamePlayHandler", "eit", []); } catch (e) {}
             try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
             FEW1N.log("🚗 [TR Harita] HR_GamePlayHandler.eiu() + eit() ile araç zorla spawn edildi!");
+        }
+        // Swap Test: kendi aracimizin ViewID'sini diger oyunculara NetworkPlayerSpawnedRPC ile yayinla
+        if (g_mapSwapTestMode && !g_mapSwapSentVid) {
+            try {
+                var myTM = getMyTM(true);
+                var pv = myTM ? FEW1N.invoke(myTM, "Photon.Pun", "MonoBehaviourPun", "get_photonView", []) : "";
+                var vid = pv ? Number(FEW1N.invoke(pv, "Photon.Pun", "PhotonView", "get_ViewID", []) || 0) : 0;
+                var phs = FEW1N.findObjects ? FEW1N.findObjects("", "HR_PhotonHandler") : [];
+                if (vid > 0 && phs && phs.length > 0 && FEW1N.sendRPC) {
+                    FEW1N.sendRPC(phs[0], "NetworkPlayerSpawnedRPC", 1, [{ t: "i", v: vid }]); // Others
+                    FEW1N.sendRPC(phs[0], "NetworkPlayerSpawnedRPC", 3, [{ t: "i", v: vid }]); // AllBuffered
+                    FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []);
+                    g_mapSwapSentVid = true;
+                    FEW1N.log("🧪 [Swap Test] NetworkPlayerSpawnedRPC(viewID=" + vid + ") diğerlerine yollandı!");
+                }
+            } catch (e) {}
         }
         // Araç spawn olduysa veya >4sn geçtiyse startLoading perdesini kapat
         if (hasCar || (g_mapUnfreezeUntilMs - now) <= 4500) {
@@ -1510,7 +1533,10 @@ function stepMapAutoRejoin() {
     }
 }
 
-function executeConfirmedMapLoad(idx, labelTr, noRejoin) {
+var g_mapSwapTestMode = false;
+var g_mapSwapSentVid  = false;
+
+function executeConfirmedMapLoad(idx, labelTr, swapTestMode) {
     var roomName = "";
     var othersCount = 0;
     try {
@@ -1526,6 +1552,22 @@ function executeConfirmedMapLoad(idx, labelTr, noRejoin) {
         othersCount = pl.length;
     } catch (e) {}
 
+    g_mapSwapTestMode = !!swapTestMode;
+    g_mapSwapSentVid  = false;
+
+    // Swap Test: LoadLevel oncesinde mevcut arac ViewID'sini AllBuffered olarak yayinla
+    if (g_mapSwapTestMode) {
+        try {
+            var myTM0 = getMyTM(true);
+            var pv0 = myTM0 ? FEW1N.invoke(myTM0, "Photon.Pun", "MonoBehaviourPun", "get_photonView", []) : "";
+            var vid0 = pv0 ? Number(FEW1N.invoke(pv0, "Photon.Pun", "PhotonView", "get_ViewID", []) || 0) : 0;
+            var phs0 = FEW1N.findObjects ? FEW1N.findObjects("", "HR_PhotonHandler") : [];
+            if (vid0 > 0 && phs0 && phs0.length > 0 && FEW1N.sendRPC) {
+                FEW1N.sendRPC(phs0[0], "NetworkPlayerSpawnedRPC", 3, [{ t: "i", v: vid0 }]);
+            }
+        } catch (e) {}
+    }
+
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "set_AutomaticallySyncScene", [true]); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "LoadLevel", [idx]); } catch (e) {}
     try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
@@ -1538,14 +1580,15 @@ function executeConfirmedMapLoad(idx, labelTr, noRejoin) {
     g_mapUnfreezeUntilMs = Date.now() + 7500;
     g_mapUnfreezeLastMs = Date.now() + 150;
 
-    // Odada en az 1 başka oyuncu varsa (toplam >=2 kişi): normal modda 400ms sonra hızlı çık-gir yap!
-    // noRejoin=true (🧪 Test modu) -> ÇIK-GİR YAPMADAN direkt LoadLevel (viewID/araç takası testi)!
-    if (!noRejoin && othersCount >= 1 && roomName.length > 0) {
-        g_mapAutoRejoin = { room: roomName, stage: 1, atMs: Date.now() + 400, deadlineMs: Date.now() + 14000, lastTryMs: 0 };
-        FEW1N.log("⚡ [TR Harita] ULTRA LoadLevel(#" + idx + ") + 400ms Gir-Çık (diğerleri=" + othersCount + "): " + labelTr);
+    // Odada en az 1 başka oyuncu varsa (toplam >=2 kişi):
+    // Normal modda 400ms, Swap Test modunda 900ms sonra otomatik Gir-Çık yap!
+    if (othersCount >= 1 && roomName.length > 0) {
+        var rjDelay = g_mapSwapTestMode ? 900 : 400;
+        g_mapAutoRejoin = { room: roomName, stage: 1, atMs: Date.now() + rjDelay, deadlineMs: Date.now() + 14000, lastTryMs: 0 };
+        FEW1N.log((g_mapSwapTestMode ? "🧪 [Swap Test] LoadLevel(#" : "⚡ [TR Harita] ULTRA LoadLevel(#") + idx + ") + " + rjDelay + "ms Gir-Çık (diğerleri=" + othersCount + "): " + labelTr);
     } else {
         g_mapAutoRejoin = null;
-        FEW1N.log((noRejoin ? "🧪 [Swap Test] Çık-Gir YOK LoadLevel(#" : "⚡ [TR Harita] LoadLevel(#") + idx + "): " + labelTr);
+        FEW1N.log("⚡ [TR Harita] LoadLevel(#" + idx + ") (Tek başınasın): " + labelTr);
     }
     syncLiveTickActive();
 }
@@ -1761,7 +1804,7 @@ addBtnIn("ODA", "ota_tr_map_menu", "🗺️ Türkçe Harita & Trafik (Şeffaf Pe
     rebuildOTAMenu();
 });
 
-addBtnIn("ODA", "ota_tr_map_swap_test", "🧪 Harita Değiştir — Çık-Gir YOK (Araç Takası Test)", "cyan", function () {
+addBtnIn("ODA", "ota_tr_map_swap_test", "🧪 Harita Değiştir — Araç Takası + Gir-Çık (Test)", "cyan", function () {
     var maps = getLiveMapsForMenu();
     if (!maps || maps.length === 0) {
         FEW1N.alert("⚠️ Harita Yok", "Harita listesi okunamadı.");
@@ -1772,7 +1815,7 @@ addBtnIn("ODA", "ota_tr_map_swap_test", "🧪 Harita Değiştir — Çık-Gir YO
         list.push({ title: maps[i].tr + "  (#" + maps[i].idx + ")", color: maps[i].color || "white" });
     }
     if (FEW1N.pickList) {
-        FEW1N.pickList("🧪 Çık-Gir YOK — Direkt Harita Değiştir", list, function (pickedIdx) {
+        FEW1N.pickList("🧪 Araç Takası + Gir-Çık — Harita Seç", list, function (pickedIdx) {
             var k = Number(pickedIdx);
             if (!isNaN(k) && k >= 0 && k < maps.length) {
                 loadMapIdxTr(maps[k].idx, maps[k].tr + " [SwapTest]", true);
