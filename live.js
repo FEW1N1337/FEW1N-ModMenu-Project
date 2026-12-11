@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.62 — 🧬 MODİFİYEMİ HERKESE KLONLA + HARİTA DEĞİŞİNCE OTO KLONLA
+// FEW1N LIVE OTA SCRIPT (live.js) v6.63 — 🧬 SPOOF-INVOKE MODİFİYE KLONLAMA FIX (eac + eai + eaf + LoadTuners)
 // ============================================================================
 
-FEW1N.setMeta("6.62", "🧬 Modifiyemi Odadaki Herkese / Seçili Kişiye Klonla + Harita Değişince / Yeni Oyuncu Gelince Oto Klonla (HERKESTE)");
+FEW1N.setMeta("6.63", "🧬 Modifiye Klonlama Fix: 6-alanlı PhotonView spoofInvoke (eac + eai) + LoadTuners AllBuffered + direkt eaf uygulama");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -1972,7 +1972,7 @@ addBtnIn("🎨", "steal_full", "🎭 Başkasının Modifiyesini Çal (Kişi Seç
 });
 
 // ============================================================================
-// 🧬 v6.62: MODİFİYEMİ HERKESE KLONLA + HARİTA DEĞİŞİNCE OTO KLONLA (HERKESTE)
+// 🧬 v6.63: MODİFİYEMİ HERKESE KLONLA + HARİTA DEĞİŞİNCE OTO KLONLA (SPOOF-INVOKE)
 // ============================================================================
 function getMyTuningZipBytes() {
     var myTM = getMyTM(true);
@@ -1981,7 +1981,32 @@ function getMyTuningZipBytes() {
     var gkb = td ? FEW1N.invoke(td, "", "TuningData", "gkb", []) : "";
     if (!gkb || gkb.length < 10) return null;
     var bytes = FEW1N.invoke("", "", "vn", "gst", [gkb]);
-    return bytes ? { myTM: myTM, bytes: bytes } : null;
+    return { myTM: myTM, td: td, gkb: gkb, bytes: bytes || "" };
+}
+
+function applyTuningPkgToOtherTM(tm, pkg) {
+    var did = false;
+    // 1) 6-alanli PhotonView spoof ile hedef TuningManager'a eac(myTD) + eai() (LoadTuners RPC)
+    if (FEW1N.spoofInvoke && pkg.td) {
+        try {
+            FEW1N.spoofInvoke(tm, "", "TuningManager", "eac", [pkg.td]);
+            FEW1N.spoofInvoke(tm, "", "TuningManager", "eai", []);
+            did = true;
+        } catch (e) {}
+    }
+    // 2) Direkt AllBuffered + All LoadTuners RPC
+    if (pkg.bytes && FEW1N.sendRPC) {
+        try {
+            if (FEW1N.sendRPC(tm, "LoadTuners", 3, [pkg.bytes])) did = true;
+            FEW1N.sendRPC(tm, "LoadTuners", 0, [pkg.bytes]);
+        } catch (e) {}
+    }
+    // 3) Direkt lokal JSON uygula (eaf) -> kendi ekraninda da %100 aninda degissin
+    try {
+        FEW1N.invoke(tm, "", "TuningManager", "eaf", [pkg.gkb]);
+        did = true;
+    } catch (e) {}
+    return did;
 }
 
 function cloneMyTuningToTargets(targetActor, targetNick, silent) {
@@ -1996,21 +2021,17 @@ function cloneMyTuningToTargets(targetActor, targetNick, silent) {
         var tm = others[i];
         if (!tm) continue;
         if (targetActor > 0 && FEW1N.getOwnerActor(tm) !== targetActor) continue;
-        try {
-            FEW1N.sendRPC(tm, "LoadTuners", 3, [pkg.bytes]); // AllBuffered -> HERKESTE
-            FEW1N.invoke(tm, "", "TuningManager", "LoadTuners", [pkg.bytes]);
-            hit++;
-        } catch (e) {}
+        if (applyTuningPkgToOtherTM(tm, pkg)) hit++;
     }
     if (hit > 0) {
         try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
-        FEW1N.log("🧬 Modifiye Klonlandı: " + hit + " araca LoadTuners (AllBuffered) basıldı!");
+        FEW1N.log("🧬 Modifiye Klonlandı (spoof+RPC+eaf): " + hit + " araca uygulandı!");
     }
     if (!silent) {
         if (hit > 0) {
             FEW1N.alert("🧬 Modifiye Klonlandı!",
                 (targetActor > 0 ? (targetNick + " aracına") : ("Odadaki " + hit + " oyuncunun aracına")) +
-                " senin tüm modifiyen (boya, krom/neon, jant, kamber, cam, plaka) basıldı — HERKESTE görünür!");
+                " 6-alanlı PhotonView Spoof + LoadTuners RPC + eaf uygulandı!");
         } else {
             FEW1N.alert("⚠️ Hedef Araç Yok", targetActor > 0
                 ? (targetNick + " aracı yüklenmemiş veya odadan çıkmış.")
@@ -2063,13 +2084,11 @@ if ((_origAddTog || _origAddTogIn) && FEW1N.onTick) {
         if (g_autoCloneTick % 8 !== 0) return; // ~2.4sn'de bir kontrol (sifir lag)
         var myTM = getMyTM(false);
         if (!myTM) {
-            // Harita yukleniyor / arac henuz spawn olmadi -> yeni sahneye hazirlan
             g_autoCloneLastMyTM = "";
             g_autoCloneDoneTMs = {};
             return;
         }
         if (myTM !== g_autoCloneLastMyTM) {
-            // Harita degisti veya yeni araca gecildi -> tum oyunculari yeniden klonla
             g_autoCloneLastMyTM = myTM;
             g_autoCloneDoneTMs = {};
         }
@@ -2084,16 +2103,14 @@ if ((_origAddTog || _origAddTogIn) && FEW1N.onTick) {
         if (!pkg) return;
         var sent = 0;
         for (var j = 0; j < pending.length; j++) {
-            try {
-                FEW1N.sendRPC(pending[j], "LoadTuners", 3, [pkg.bytes]);
-                FEW1N.invoke(pending[j], "", "TuningManager", "LoadTuners", [pkg.bytes]);
+            if (applyTuningPkgToOtherTM(pending[j], pkg)) {
                 g_autoCloneDoneTMs[pending[j]] = true;
                 sent++;
-            } catch (e) {}
+            }
         }
         if (sent > 0) {
             try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
-            FEW1N.log("🔄 Oto Klon: " + sent + " yeni/harita-değişen araca modifiyen basıldı!");
+            FEW1N.log("🔄 Oto Klon (spoof): " + sent + " araca modifiyen basıldı!");
         }
     });
 }
