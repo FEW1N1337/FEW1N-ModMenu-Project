@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.63 — 🌍 PRO HİBRİT CHAT ÇEVİRİCİ v3 (SIFIR KAÇIRMA + ARABA/OYUN ARGOSU)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.64 — 🇷🇺 RUSÇA DERİN SOHBET & ARABA ARGOSU MOTORU (HOMOGLYPH + CAPS + DRIFT/TAKAS)
 // ============================================================================
 
-FEW1N.setMeta("6.63", "🌍 Chat Çeviri Tam Fix: Sıfır mesaj kaçırma (satır-diff + kuyruk) + 130 dil oto-tespit (KK/UZ/FA/AR/DE/EN/RU) + Araba/Sokak Argosu");
+FEW1N.setMeta("6.64", "🇷🇺 Rusça Derin Çeviri Fix: Sansür aşma (Latin-Kiril karışık harf) tamiri + BÜYÜK HARF düzeltme + 90+ Rusça Drift/Kamber/Takas/Araba argosu");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -2701,6 +2701,16 @@ var kDirectGamingTr = {
     "pognali": { t: "hadi gidelim", l: "ru" },
     "krasava": { t: "helal olsun", l: "ru" },
     "go gonku": { t: "hadi yarışalım", l: "ru" },
+    "скинь настры": { t: "araç ayarlarını (setup) atsana", l: "ru" },
+    "скинь кфг": { t: "ayarları (config) atsana", l: "ru" },
+    "дай кфг": { t: "ayarları (config) versene", l: "ru" },
+    "дай настры": { t: "araç ayarlarını versene", l: "ru" },
+    "дай руль": { t: "arabanı biraz sürmeme izin ver", l: "ru" },
+    "го обмен": { t: "hadi takas yapalım", l: "ru" },
+    "кто обмен": { t: "kim takas yapar?", l: "ru" },
+    "кто драг": { t: "kim drag yarışı yapar?", l: "ru" },
+    "кто дрэг": { t: "kim drag yarışı yapar?", l: "ru" },
+    "кто гонку": { t: "kim yarışır?", l: "ru" },
     "wsp": { t: "naber", l: "en" },
     "sup": { t: "naber", l: "en" },
     "wya": { t: "neredesin?", l: "en" },
@@ -2725,36 +2735,133 @@ var kDirectGamingTr = {
     "plz": { t: "lütfen", l: "en" }
 };
 
-// 🇷🇺 Doğrulanmış Rusça Araba & Sokak Argosu Normalizatörü
-// ("тачка валит" -> "el arabası deviriyor", "сток" -> "gider", "бабки" -> "nineler", "шашки" -> "dama" saçmalıklarını %100 önler!)
+// 🇷🇺 Oyunun Rusça sansür filtresini (pixac) aşmak için Kiril kelimelerin içine karıştırılan
+// Latin benzeri harfleri (a,e,o,p,c,y,x,k...) ve noktalı yazımları ("с.о.ф.т") gerçek Kiril'e tamir eder!
+var kLatToCyrHomoglyphs = {
+    "a":"а","e":"е","o":"о","p":"р","c":"с","y":"у","x":"х","k":"к","m":"м","b":"в","u":"и",
+    "A":"А","B":"В","C":"С","E":"Е","H":"Н","K":"К","M":"М","O":"О","P":"Р","T":"Т","X":"Х","Y":"У"
+};
+
+function fixCyrillicHomoglyphs(txt) {
+    var s = String(txt || "");
+    if (!/[\u0400-\u04FF]/.test(s)) return s;
+    // "с.о.ф.т" / "ч.и.т" gibi noktalı sansür aşmaları birleştir
+    s = s.replace(/(^|\s)([\u0400-\u04FFA-Za-z])(?:\.([\u0400-\u04FFA-Za-z])){2,}(?=\s|$|[!?.,])/g, function (full) {
+        return full.replace(/\./g, "");
+    });
+    // İçinde hem Kiril hem Latin harf bulunan karışık kelimeleri saf Kiril'e çevir
+    s = s.replace(/\S+/g, function (tok) {
+        if (!/[\u0400-\u04FF]/.test(tok) || !/[A-Za-z]/.test(tok) || /\d/.test(tok)) return tok;
+        var out = "";
+        for (var i = 0; i < tok.length; i++) {
+            var ch = tok.charAt(i);
+            out += (kLatToCyrHomoglyphs[ch] !== undefined) ? kLatToCyrHomoglyphs[ch] : ch;
+        }
+        return out;
+    });
+    return s;
+}
+
+// 🇷🇺 BÜYÜK HARFLE (CAPS LOCK) yazılan Kiril kelimeleri DeepL/Google kısaltma/özel isim sanıp
+// çevirmeden bırakmasın ("МММ БЕР КЕЛ" -> "MMM BER KEL" hatası) diye normal küçük harfe indirir!
+function normalizeCyrillicCaps(txt) {
+    var s = String(txt || "");
+    if (!/[\u0410-\u042F\u0401\u0400-\u040F]{2,}/.test(s)) return s;
+    return s.replace(/[\u0400-\u04FF]{2,}/g, function (w) {
+        return w.toLowerCase();
+    });
+}
+
+// 🇷🇺 Doğrulanmış Rusça Araba, Drift, Modifiye, Para, Takas & Sokak Argosu Normalizatörü
+// ("тачка валит" -> "el arabası deviriyor", "сток" -> "gider", "бабки" -> "nineler", "шашки" -> "dama",
+//  "развал" -> "çöküş", "шлифует" -> "zımparalıyor", "слива" -> "erik", "банан" -> "muz",
+//  "косарь" -> "tırpancı", "в бункере" -> "sığınakta" saçmalıklarını %100 önler!)
 var kRuCarSlangRules = [
+    // Sokak ünlemleri & dolgu kelimeleri
     [/(^|\s)нихуя\s+себе(?=\s|$|[!?.,])/gi, "$1ничего себе"],
-    [/(^|\s)ебать(?=\s+[а-яёa-z])/gi, "$1офигеть как"],
+    [/(^|\s)ебать(?=\s+[\u0400-\u04FFa-zA-Z])/gi, "$1офигеть как"],
     [/(^|\s)[ао]хуеть(?=\s|$|[!?.,])/gi, "$1офигеть"],
     [/(^|\s)[ао]хуенн(ая|ый|ое|ые|о)(?=\s|$|[!?.,])/gi, "$1отличн$2"],
     [/(^|\s)(?:пиздец|пздц)(?=\s|$|[!?.,])/gi, "$1капец"],
     [/(^|\s)(?:блять|бля|бл)(?=\s|$|[!?.,])/gi, "$1"],
     [/(^|\s)(?:че|чё|чо)\s+за\s+хуйн[яю](?=\s|$|[!?.,])/gi, "$1что за ерунда"],
     [/(^|\s)заебал(и)?(?=\s|$|[!?.,])/gi, "$1надоел$2"],
+
+    // Para, Fiyat & Takas (1кк, 500к, лям, косарь, дп, скам, кинул)
+    [/(^|\s)(\d+(?:[.,]\d+)?)\s*кк(?=\s|$|[!?.,])/gi, "$1$2 миллиона"],
+    [/(^|\s)(\d+)\s*к(?=\s|$|[!?.,])/gi, "$1$2 тысяч"],
+    [/(^|\s)(\d+(?:[.,]\d+)?)\s*лям(?:а|ов)?(?=\s|$|[!?.,])/gi, "$1$2 миллиона"],
+    [/(^|\s)лям(?=\s|$|[!?.,])/gi, "$1один миллион"],
+    [/(^|\s)(\d+)\s*косар(?:ь|я|ей)(?=\s|$|[!?.,])/gi, "$1$2 тысяч"],
+    [/(^|\s)косарь(?=\s|$|[!?.,])/gi, "$1тысяча"],
+    [/(^|\s)с\s+твоей\s+дп(?=\s|$|[!?.,])/gi, "$1с твоей доплатой"],
+    [/(^|\s)с\s+моей\s+дп(?=\s|$|[!?.,])/gi, "$1с моей доплатой"],
+    [/(^|\s)без\s+дп(?=\s|$|[!?.,])/gi, "$1без доплаты"],
+    [/(^|\s)дп(?=\s|$|[!?.,])/gi, "$1доплата"],
     [/(^|\s)го\s+на\s+бабки(?=\s|$|[!?.,])/gi, "$1давай гонку на деньги"],
     [/(^|\s)на\s+бабки(?=\s|$|[!?.,])/gi, "$1на деньги"],
+    [/(^|\s)перекуп(ы)?(?=\s|$|[!?.,])/gi, "$1перекупщик$2 машин"],
+    [/(^|\s)кинул\s+на(?=\s)/gi, "$1обманул на"],
+    [/(^|\s)(?:кидок|скамер)(?=\s|$|[!?.,])/gi, "$1мошенник"],
+    [/(^|\s)не\s+скам(?=\s|$|[!?.,])/gi, "$1без обмана"],
+
+    // Drift, Kamber, Ayar & Modifiye terimleri
     [/(^|\s)(?:го|погнали)\s+(?:в\s+)?шашки(?=\s|$|[!?.,])/gi, "$1давай быстро маневрировать в потоке машин"],
     [/(^|\s)поиграем\s+в\s+шашки(?=\s|$|[!?.,])/gi, "$1погоняем между машинами в потоке"],
-    [/(^|\s)шашковать(?=\s|$|[!?.,])/gi, "$1маневрировать между машинами"],
+    [/(^|\s)(?:шашковать|шашкуем)(?=\s|$|[!?.,])/gi, "$1маневрировать между машинами"],
     [/(^|\s)шашки(?=\s|$|[!?.,])/gi, "$1маневры между машинами"],
-    [/(^|\s)(?:раздает|раздавать|едет|валит)\s+боком(?=\s|$|[!?.,])/gi, "$1дрифтит"],
+    [/(^|\s)(?:раздает|раздавать|раздал|едет|валит)\s+боком(?=\s|$|[!?.,])/gi, "$1дрифтит"],
     [/(^|\s)(?:дать|дай|давай)\s+угла(?=\s|$|[!?.,])/gi, "$1подрифтить"],
     [/(^|\s)боком(?=\s|$|[!?.,])/gi, "$1в дрифте"],
+    [/(^|\s)развал(?=\s|$|[!?.,])/gi, "$1угол наклона колес"],
+    [/(^|\s)выворот(?=\s|$|[!?.,])/gi, "$1угол поворота колес для дрифта"],
+    [/(^|\s)(?:нет\s+зацепа|зацепа\s+нет)(?=\s|$|[!?.,])/gi, "$1нет сцепления шин с дорогой"],
+    [/(^|\s)зацеп(?=\s|$|[!?.,])/gi, "$1сцепление шин с дорогой"],
+    [/(^|\s)(?:шлифует|буксует)(?=\s|$|[!?.,])/gi, "$1пробуксовывает на месте"],
+    [/(^|\s)(?:настры|кфг)(?=\s|$|[!?.,])/gi, "$1настройки машины"],
+    [/(^|\s)на\s+пневме(?=\s|$|[!?.,])/gi, "$1на пневмоподвеске"],
+    [/(^|\s)пневм[ау](?=\s|$|[!?.,])/gi, "$1пневмоподвеска"],
+    [/(^|\s)в\s+бункере(?=\s|$|[!?.,])/gi, "$1с полностью черной тонировкой стекол"],
+    [/(^|\s)тонер(?=\s|$|[!?.,])/gi, "$1тонировка стекол"],
+    [/(^|\s)(?:бпан|стенс)(?=\s|$|[!?.,])/gi, "$1низкая посадка"],
+    [/(^|\s)(?:фсо|страбы|стробы)(?=\s|$|[!?.,])/gi, "$1полицейские стробоскопы"],
+    [/(^|\s)(?:отстрелы|попкорн)(?=\s|$|[!?.,])/gi, "$1громкие хлопки выхлопа"],
+    [/(^|\s)прямоток(?=\s|$|[!?.,])/gi, "$1громкий спортивный выхлоп"],
     [/(^|\s)на\s+стоке(?=\s|$|[!?.,])/gi, "$1без тюнинга"],
     [/(^|\s)у\s+тебя\s+сток(?=\s|$|[!?.,])/gi, "$1у тебя заводская машина без тюнинга"],
     [/(^|\s)сток(?:овая|овый)?(?=\s|$|[!?.,])/gi, "$1заводская без тюнинга"],
     [/(^|\s)на\s+чипе(?=\s|$|[!?.,])/gi, "$1с тюнингом двигателя"],
     [/(^|\s)чипованн(ая|ый)(?=\s|$|[!?.,])/gi, "$1с тюнингом двигателя"],
+    [/(^|\s)ст([123])(?=\s|$|[!?.,])/gi, "$1Stage $2"],
+    [/(^|\s)дай\s+руль(?=\s|$|[!?.,])/gi, "$1дай порулить твоей машиной"],
+
+    // Rusça Araba Takma İsimleri (erik, muz, domuz, kova çevirilerini önler!)
+    [/(^|\s)слив(а|у|е)(?=\s|$|[!?.,])/gi, "$1Nissan Silvia"],
+    [/(^|\s)банан(е|а)?(?=\s|$|[!?.,])/gi, "$1Mercedes CLS"],
+    [/(^|\s)кабан(е|а)?(?=\s|$|[!?.,])/gi, "$1Mercedes W140"],
+    [/(^|\s)(?:гелик|гелендваген)(?=\s|$|[!?.,])/gi, "$1Mercedes G63"],
+    [/(^|\s)(?:мерин|мерс)(?=\s|$|[!?.,])/gi, "$1Mercedes"],
+    [/(^|\s)цлс(?=\s|$|[!?.,])/gi, "$1CLS"],
+    [/(^|\s)ешк(а|у|е)(?=\s|$|[!?.,])/gi, "$1Mercedes E-Class"],
+    [/(^|\s)цешк(а|у|е)(?=\s|$|[!?.,])/gi, "$1Mercedes C-Class"],
+    [/(^|\s)(?:бэха|бэху|бумер)(?=\s|$|[!?.,])/gi, "$1BMW"],
+    [/(^|\s)ф90(?=\s|$|[!?.,])/gi, "$1M5 F90"],
+    [/(^|\s)м([3458])(?=\s|$|[!?.,])/gi, "$1M$2"],
+    [/(^|\s)чайзер(?=\s|$|[!?.,])/gi, "$1Toyota Chaser"],
+    [/(^|\s)турик(?=\s|$|[!?.,])/gi, "$1Tourer V"],
+    [/(^|\s)супр(а|у)(?=\s|$|[!?.,])/gi, "$1Supra"],
+    [/(^|\s)гтр(?=\s|$|[!?.,])/gi, "$1GT-R"],
+    [/(^|\s)крузак(?=\s|$|[!?.,])/gi, "$1Land Cruiser"],
+    [/(^|\s)(?:жига|жигу)(?=\s|$|[!?.,])/gi, "$1Жигули"],
+    [/(^|\s)(?:ведро|корыто)(?=\s|$|[!?.,])/gi, "$1старая развалюха"],
+
+    // Hız, Beygir & Yarış
     [/(^|\s)(?:скок|сколько)\s+(?:жмет|жмёт|прет|прёт|едет)(?=\s|$|[!?.,])/gi, "$1какая максимальная скорость"],
     [/(^|\s)(?:скок|сколько)\s+(?:лс|л\.с\.|сил)(?=\s|$|[!?.,])/gi, "$1сколько лошадиных сил"],
     [/(^|\s)(\d+)\s*(?:лс|л\.с\.|сил)(?=\s|$|[!?.,])/gi, "$1$2 лошадиных сил"],
     [/(^|\s)в\s+лс(?=\s|$|[!?.,])/gi, "$1в личные сообщения"],
     [/(^|\s)(?:го|погнали)\s+заезд(?=\s|$|[!?.,])/gi, "$1давай устроим гонку"],
+    [/(^|\s)(?:драг|дрэг)(?=\s|$|[!?.,])/gi, "$1драг-гонку"],
     [/(^|\s)с\s+хода(?=\s|$|[!?.,])/gi, "$1гонка с хода"],
     [/(^|\s)с\s+места(?=\s|$|[!?.,])/gi, "$1гонка с места"],
     [/(^|\s)тачк(а|у|и|е|ой)(?=\s|$|[!?.,])/gi, "$1машин$2"],
@@ -2769,6 +2876,8 @@ var kRuCarSlangRules = [
     [/(^|\s)отсечк(а|у|и)(?=\s|$|[!?.,])/gi, "$1ограничитель оборотов"],
     [/(^|\s)кикните(?=\s|$|[!?.,])/gi, "$1выгоните из комнаты"],
     [/(^|\s)кик(?=\s|$|[!?.,])/gi, "$1выгнать"],
+
+    // Günlük kısa Rusça sohbet kısaltmaları
     [/(^|\s)(?:го|гоу)(?=\s|$|[!?.,])/gi, "$1давай"],
     [/(^|\s)(?:че|чё|чо)(?=\s|$|[!?.,])/gi, "$1что"],
     [/(^|\s)(?:ниче|ничё)(?=\s|$|[!?.,])/gi, "$1ничего"],
@@ -2787,12 +2896,13 @@ var kRuCarSlangRules = [
     [/(^|\s)прив(?=\s|$|[!?.,])/gi, "$1привет"],
     [/(^|\s)здаров[а]?(?=\s|$|[!?.,])/gi, "$1привет"],
     [/(^|\s)имба(?=\s|$|[!?.,])/gi, "$1очень круто"],
+    [/(^|\s)(?:пацаны|братва)(?=\s|$|[!?.,])/gi, "$1ребята"],
     [/(^|\s)кент(?=\s|$|[!?.,])/gi, "$1друг"],
-    [/(^|\s)чел(?=\s|$|[!?.,])/gi, "$1дружище"]
+    [/(^|\s)(?:чел|бродяга)(?=\s|$|[!?.,])/gi, "$1дружище"]
 ];
 
 function normalizeRuCarSlang(txt) {
-    var s = String(txt || "").trim();
+    var s = normalizeCyrillicCaps(fixCyrillicHomoglyphs(String(txt || "").trim()));
     if (!s) return s;
     for (var i = 0; i < kRuCarSlangRules.length; i++) {
         s = s.replace(kRuCarSlangRules[i][0], kRuCarSlangRules[i][1]);
@@ -3193,6 +3303,7 @@ function freeTranslateText(text, targetLang, cb, sourceLang) {
     var sl = String(sourceLang || "auto").trim().toLowerCase();
     var prep = collapseElongatedChars(String(text || "").replace(/[\u200B-\u200D\uFEFF]/g, "").trim());
     if (!prep) { cb("", sl); return; }
+    prep = normalizeCyrillicCaps(fixCyrillicHomoglyphs(prep));
 
     // 1) Anlık doğrudan oyun argosu sözlüğü (0 ms)
     if (tlLow === "tr" && (sl === "auto" || sl === "ru" || sl === "en")) {
