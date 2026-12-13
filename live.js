@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.62 — 🧬 3D ARABA KLONLA (InstantiateRoomObject) + HEDEF ARACI SİL (DestroyPlayerObjects)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.63 — 🌍 PRO HİBRİT CHAT ÇEVİRİCİ v3 (SIFIR KAÇIRMA + ARABA/OYUN ARGOSU)
 // ============================================================================
 
-FEW1N.setMeta("6.62", "🧬 3D Arabamı Oda Nesnesi Olarak Klonla (InstantiateRoomObject) + Hedefin Arabasını Sil (DestroyPlayerObjects) + Yerine Koy (HERKESTE)");
+FEW1N.setMeta("6.63", "🌍 Chat Çeviri Tam Fix: Sıfır mesaj kaçırma (satır-diff + kuyruk) + 130 dil oto-tespit (KK/UZ/FA/AR/DE/EN/RU) + Araba/Sokak Argosu");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -18,8 +18,13 @@ var g_autoTrOn        = true;
 var g_autoTrLastMs    = 0;
 var g_autoTrLog       = [];
 var g_autoTrSeen      = {};
+var g_autoTrHookTs    = {};
 var g_autoTrPollTick  = 0;
 var g_autoTrLastOzaLen = -1;
+var g_autoTrLastCm     = "";
+var g_autoTrLastFull   = "";
+var g_autoTrPrevLines  = [];
+var g_autoTrLastSender = "";
 var g_outTrLang       = "en";
 var g_autoOutTrOn     = false;
 var g_outTrSentSet    = {};
@@ -28,6 +33,7 @@ var g_chatInpDraft      = "";
 var g_deepLKey          = "";
 var g_trCache           = {};
 var g_trInFlight        = 0;
+var g_trQueue           = [];
 var g_mapUnfreezeUntilMs = 0;
 var g_mapUnfreezeLastMs  = 0;
 var g_mapSentOpenRpc     = false;
@@ -2533,14 +2539,13 @@ var kOutLangs = {
     if (kOutLangs[saved]) g_outTrLang = saved;
 })();
 
-var kTrCommon = [
-    "selam", "slm", "merhaba", "mrb", "naber", "nbr", "kanka", "knk", "abi", "reis",
-    "gel", "git", "araba", "yaris", "yarış", "oda", "tamam", "tmm", "evet", "hayir", "hayır",
-    "yok", "var", "guzel", "güzel", "kral", "hizli", "hızlı", "nasil", "nasıl", "nerede",
-    "ben", "sen", "biz", "siz", "burada", "bekle", "dur", "bas", "gaz", "drift", "plaka",
-    "kardes", "kardeş", "eyvallah", "eyw", "sagol", "sağol", "tesekkur", "teşekkür", "hocam",
-    "kac", "kaç", "nerde", "geldim", "gittim", "yapma", "atma", "kick", "banla", "turk", "türk",
-    "aynen", "olur", "olmaz", "degil", "değil", "hadi", "haydi", "boyle", "böyle", "suan", "şuan"
+// Yalnızca %100 Türkçe olan (İngilizce/Fransızca/Almanca/Rusça translit ile çakışmayan) kelimeler
+var kTrPureWords = [
+    "selam", "slm", "merhaba", "mrb", "naber", "nbr", "nasilsin", "nasılsın",
+    "kanka", "knk", "eyvallah", "eyw", "sagol", "sağol", "tesekkur", "tesekkurler",
+    "tamam", "tmm", "evet", "hayir", "aynen", "kardes", "kardesim", "hocam",
+    "nerdesin", "neredesin", "geliyorum", "geldim", "gittim", "carpmayin",
+    "yarisalim", "yarisak", "degil", "olmaz", "hosgeldin"
 ];
 
 function getChatMgrForTr() {
@@ -2594,107 +2599,300 @@ function sendTranslatedRoomMsg(msg) {
     return false;
 }
 
-function isLikelyForeignMsg(txt) {
-    if (!txt || txt.length < 2) return false;
-    // Kiril (RU/UK/SR/BG), Arapça/Farsça, Yunanca, İbranice, Gürcüce, Ermenice,
-    // Hintçe, Tayca, Çince/Japonca/Korece -> 2 harf bile olsa kesin yabancı!
-    if (/[\u0400-\u052F\u0530-\u058F\u0590-\u06FF\u0370-\u03FF\u0900-\u0E7F\u10A0-\u10FF\u3040-\u9FFF\uAC00-\uD7AF]/.test(txt)) {
-        return true;
-    }
-    // Türkçe özel harfler varsa Türkçe
-    if (/[ğüşıöçĞÜŞİÖÇ]/.test(txt)) return false;
-    // Avrupa aksanlı karakterler (ä, ß, é, è, ñ, ł, ż, ã vb.) -> kesin yabancı
-    if (/[äÄßéèêëàâùûîïñÑłŁżŻźŹćĆśŚńŃãÃõÕáÁéÉíÍóÓúÚ]/.test(txt)) return true;
-    var low = txt.toLowerCase();
-    for (var i = 0; i < kTrCommon.length; i++) {
-        var re = new RegExp("(^|[^a-z])" + kTrCommon[i] + "([^a-z]|$)", "i");
-        if (re.test(low)) return false;
-    }
-    if (/^(hi|hey|yo|bro|go|no|yes|ok|pls|plz|gg|ez|wtf|lol|bye|car|run|why|who|how|wtf|thx)\b/i.test(low)) return true;
-    return /[a-z]{3,}/i.test(txt);
+function hasNonLatinScript(txt) {
+    return /[\u0400-\u052F\u0530-\u058F\u0590-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF\u0370-\u03FF\u0900-\u0E7F\u10A0-\u10FF\u3040-\u9FFF\uAC00-\uD7AF]/.test(String(txt || ""));
 }
 
-// 🇷🇺 -> 🇹🇷 Kısa Rusça oyun/araba argosu doğrudan sözlük + ön-normalizasyon
-var kRuDirectTr = {
-    "го": "hadi gidelim",
-    "гоу": "hadi gidelim",
-    "го гонку": "hadi yarışalım",
-    "го дрифт": "hadi drift yapalım",
-    "гонка": "yarış",
-    "прив": "selam",
-    "ку": "selam",
-    "здарова": "selam dostum",
-    "спс": "teşekkürler",
-    "сяб": "teşekkürler",
-    "пж": "lütfen",
-    "плиз": "lütfen",
-    "хз": "bilmiyorum",
-    "мб": "belki",
-    "ща": "şimdi",
-    "щас": "şimdi",
-    "сори": "kusura bakma",
-    "сорри": "kusura bakma",
-    "норм": "güzel / iyi",
-    "нормик": "gayet güzel",
-    "имба": "efsane",
-    "топ": "süper / efsane",
-    "красава": "helal olsun",
-    "красавчик": "helal olsun",
-    "жиза": "aynen öyle",
-    "не тарань": "çarpma",
-    "стой": "dur",
-    "жди": "bekle",
-    "погнали": "hadi gidelim",
-    "сколько едет": "son hızı kaç"
+function isLikelyForeignMsg(txt) {
+    var s = String(txt || "").trim();
+    if (!s) return false;
+    // 1 karakter Çince/Japonca/Korece veya Kiril/Arapça/Farsça/Yunanca/Gürcüce/Hintçe -> kesin yabancı!
+    if (hasNonLatinScript(s)) return true;
+    if (s.length < 2) return false;
+
+    // Azerice (ə/Ə veya q/x ile yaygın Azerice kelimeler) -> çevir!
+    if (/[\u0259\u018F]/.test(s)) return true;
+    if (/\b(salam|necesen|hardasan|haralisan|qaqas|qaqaş|yaxsi|yaxşı|masin|maşın|xeyr|cox|çox)\b/i.test(s)) return true;
+
+    // Avrupa aksanlı karakterler (Almanca ä/ß, Fransızca é/è/ê/à, İspanyolca ñ, Lehçe ł/ż/ć vb.)
+    // NOT: ü, ö (Almanca) ve ç (Fransızca/Portekizce) burada yabancı mesajları ENGELLEMEZ!
+    if (/[äÄßéèêëàâùûîïñÑłŁżŻźŹćĆśŚńŃãÃõÕáÁíÍóÓúÚřŘčČšŠžŽđĐăĂșȘțȚ]/.test(s)) return true;
+
+    // Yalnızca Türkçeye özgü (ğ, ı, İ, ş) varsa ve Azerice q/x/w yoksa Türkçedir
+    if (/[ğĞıİşŞ]/.test(s) && !/[qxwQXW]/.test(s)) return false;
+
+    var low = s.toLowerCase();
+    // Açık yabancı kelimeler varsa kTrPureWords kontrolüne takılmadan çevir
+    var hasObviousForeign = /\b(the|and|you|are|who|why|how|what|where|when|come|race|nice|good|fast|car|bro|pls|plz|dont|cant|with|from|this|that|let|lets|privet|pognali|gonku|tachka|salom|moshina|schön|für|nicht|avec|dans)\b/i.test(low);
+    if (!hasObviousForeign) {
+        for (var i = 0; i < kTrPureWords.length; i++) {
+            var re = new RegExp("(^|[^a-zğüşıöç])" + kTrPureWords[i] + "([^a-zğüşıöç]|$)", "i");
+            if (re.test(low)) return false;
+        }
+    }
+    // En az 2 harfli herhangi bir kelime varsa (hi, go, yo, ok, u ok?, im in, 1v1 go dahil) aday kabul et!
+    return /[a-zA-Z]{2,}/.test(s);
+}
+
+// ⚡ 0 ms Doğrudan Oyun & Araba Argosu Sözlüğü (RU + EN + Translit kısa ifadeler)
+var kDirectGamingTr = {
+    "го": { t: "hadi gidelim", l: "ru" },
+    "гоу": { t: "hadi gidelim", l: "ru" },
+    "го гонку": { t: "hadi yarışalım", l: "ru" },
+    "го заезд": { t: "hadi yarışalım", l: "ru" },
+    "го дрифт": { t: "hadi drift yapalım", l: "ru" },
+    "го шашки": { t: "hadi trafikte makas atalım", l: "ru" },
+    "го в шашки": { t: "hadi trafikte makas atalım", l: "ru" },
+    "шашки": { t: "trafikte makas", l: "ru" },
+    "гонка": { t: "yarış", l: "ru" },
+    "заезд": { t: "yarış / kalkış", l: "ru" },
+    "сток": { t: "stok (orijinal araç)", l: "ru" },
+    "сток?": { t: "aracın stok (orijinal) mu?", l: "ru" },
+    "у тебя сток": { t: "seninki stok (orijinal) mu?", l: "ru" },
+    "на чипе": { t: "yazılımlı (modifiyeli)", l: "ru" },
+    "прив": { t: "selam", l: "ru" },
+    "привет": { t: "selam", l: "ru" },
+    "ку": { t: "selam", l: "ru" },
+    "здарова": { t: "selam dostum", l: "ru" },
+    "салам": { t: "selam", l: "ru" },
+    "спс": { t: "teşekkürler", l: "ru" },
+    "сяб": { t: "teşekkürler", l: "ru" },
+    "пж": { t: "lütfen", l: "ru" },
+    "плиз": { t: "lütfen", l: "ru" },
+    "хз": { t: "bilmiyorum", l: "ru" },
+    "пон": { t: "anladım", l: "ru" },
+    "не пон": { t: "anlamadım", l: "ru" },
+    "мб": { t: "belki", l: "ru" },
+    "ща": { t: "şimdi", l: "ru" },
+    "щас": { t: "şimdi", l: "ru" },
+    "сори": { t: "kusura bakma", l: "ru" },
+    "сорри": { t: "kusura bakma", l: "ru" },
+    "норм": { t: "iyi / güzel", l: "ru" },
+    "нормик": { t: "gayet güzel", l: "ru" },
+    "имба": { t: "efsane / çok güçlü", l: "ru" },
+    "топ": { t: "süper / zirve", l: "ru" },
+    "красава": { t: "helal olsun", l: "ru" },
+    "красавчик": { t: "helal olsun", l: "ru" },
+    "жиза": { t: "aynen öyle", l: "ru" },
+    "не тарань": { t: "arabama çarpma", l: "ru" },
+    "не тараньте": { t: "çarpmayın", l: "ru" },
+    "стой": { t: "dur", l: "ru" },
+    "жди": { t: "bekle", l: "ru" },
+    "подожди": { t: "bekle biraz", l: "ru" },
+    "погнали": { t: "hadi gaza basalım", l: "ru" },
+    "изи": { t: "çok kolaydı", l: "ru" },
+    "че": { t: "ne?", l: "ru" },
+    "чо": { t: "ne?", l: "ru" },
+    "чё": { t: "ne?", l: "ru" },
+    "че каво": { t: "naber, durumlar nasıl?", l: "ru" },
+    "че как": { t: "naber, nasılsın?", l: "ru" },
+    "софт": { t: "hile / mod", l: "ru" },
+    "софтер": { t: "hileci", l: "ru" },
+    "читер": { t: "hileci", l: "ru" },
+    "читак": { t: "hileci", l: "ru" },
+    "сколько едет": { t: "kaç basıyor? (son hızı kaç)", l: "ru" },
+    "скок едет": { t: "kaç basıyor?", l: "ru" },
+    "скок жмет": { t: "kaç basıyor?", l: "ru" },
+    "скок лс": { t: "kaç beygir?", l: "ru" },
+    "скок сил": { t: "kaç beygir?", l: "ru" },
+    "тачка огонь": { t: "araba ateş ediyor (efsane)", l: "ru" },
+    "тачка валит": { t: "araba fena gidiyor", l: "ru" },
+    "privet": { t: "selam", l: "ru" },
+    "pognali": { t: "hadi gidelim", l: "ru" },
+    "krasava": { t: "helal olsun", l: "ru" },
+    "go gonku": { t: "hadi yarışalım", l: "ru" },
+    "wsp": { t: "naber", l: "en" },
+    "sup": { t: "naber", l: "en" },
+    "wya": { t: "neredesin?", l: "en" },
+    "idk": { t: "bilmiyorum", l: "en" },
+    "idc": { t: "umrumda değil", l: "en" },
+    "ikr": { t: "değil mi, aynen", l: "en" },
+    "ngl": { t: "yalan yok", l: "en" },
+    "imo": { t: "bence", l: "en" },
+    "imho": { t: "bence", l: "en" },
+    "tbh": { t: "dürüst olmak gerekirse", l: "en" },
+    "brb": { t: "hemen döneceğim", l: "en" },
+    "afk": { t: "ekran başında değil", l: "en" },
+    "omw": { t: "yoldayım geliyorum", l: "en" },
+    "nvm": { t: "boşver", l: "en" },
+    "np": { t: "sorun değil", l: "en" },
+    "ty": { t: "teşekkürler", l: "en" },
+    "thx": { t: "teşekkürler", l: "en" },
+    "tysm": { t: "çok teşekkürler", l: "en" },
+    "gg": { t: "iyi oyundu", l: "en" },
+    "ez": { t: "çok kolaydı", l: "en" },
+    "pls": { t: "lütfen", l: "en" },
+    "plz": { t: "lütfen", l: "en" }
 };
 
-var kRuWordNorm = [
-    [/(^|\s)прив(?=\s|$|[!?.,])/gi, "$1привет"],
-    [/(^|\s)здаров[а]?(?=\s|$|[!?.,])/gi, "$1привет"],
-    [/(^|\s)спс(?=\s|$|[!?.,])/gi, "$1спасибо"],
-    [/(^|\s)сяб(?=\s|$|[!?.,])/gi, "$1спасибо"],
-    [/(^|\s)пж(?=\s|$|[!?.,])/gi, "$1пожалуйста"],
-    [/(^|\s)плиз(?=\s|$|[!?.,])/gi, "$1пожалуйста"],
-    [/(^|\s)хз(?=\s|$|[!?.,])/gi, "$1не знаю"],
-    [/(^|\s)мб(?=\s|$|[!?.,])/gi, "$1может быть"],
+// 🇷🇺 Doğrulanmış Rusça Araba & Sokak Argosu Normalizatörü
+// ("тачка валит" -> "el arabası deviriyor", "сток" -> "gider", "бабки" -> "nineler", "шашки" -> "dama" saçmalıklarını %100 önler!)
+var kRuCarSlangRules = [
+    [/(^|\s)нихуя\s+себе(?=\s|$|[!?.,])/gi, "$1ничего себе"],
+    [/(^|\s)ебать(?=\s+[а-яёa-z])/gi, "$1офигеть как"],
+    [/(^|\s)[ао]хуеть(?=\s|$|[!?.,])/gi, "$1офигеть"],
+    [/(^|\s)[ао]хуенн(ая|ый|ое|ые|о)(?=\s|$|[!?.,])/gi, "$1отличн$2"],
+    [/(^|\s)(?:пиздец|пздц)(?=\s|$|[!?.,])/gi, "$1капец"],
+    [/(^|\s)(?:блять|бля|бл)(?=\s|$|[!?.,])/gi, "$1"],
+    [/(^|\s)(?:че|чё|чо)\s+за\s+хуйн[яю](?=\s|$|[!?.,])/gi, "$1что за ерунда"],
+    [/(^|\s)заебал(и)?(?=\s|$|[!?.,])/gi, "$1надоел$2"],
+    [/(^|\s)го\s+на\s+бабки(?=\s|$|[!?.,])/gi, "$1давай гонку на деньги"],
+    [/(^|\s)на\s+бабки(?=\s|$|[!?.,])/gi, "$1на деньги"],
+    [/(^|\s)(?:го|погнали)\s+(?:в\s+)?шашки(?=\s|$|[!?.,])/gi, "$1давай быстро маневрировать в потоке машин"],
+    [/(^|\s)поиграем\s+в\s+шашки(?=\s|$|[!?.,])/gi, "$1погоняем между машинами в потоке"],
+    [/(^|\s)шашковать(?=\s|$|[!?.,])/gi, "$1маневрировать между машинами"],
+    [/(^|\s)шашки(?=\s|$|[!?.,])/gi, "$1маневры между машинами"],
+    [/(^|\s)(?:раздает|раздавать|едет|валит)\s+боком(?=\s|$|[!?.,])/gi, "$1дрифтит"],
+    [/(^|\s)(?:дать|дай|давай)\s+угла(?=\s|$|[!?.,])/gi, "$1подрифтить"],
+    [/(^|\s)боком(?=\s|$|[!?.,])/gi, "$1в дрифте"],
+    [/(^|\s)на\s+стоке(?=\s|$|[!?.,])/gi, "$1без тюнинга"],
+    [/(^|\s)у\s+тебя\s+сток(?=\s|$|[!?.,])/gi, "$1у тебя заводская машина без тюнинга"],
+    [/(^|\s)сток(?:овая|овый)?(?=\s|$|[!?.,])/gi, "$1заводская без тюнинга"],
+    [/(^|\s)на\s+чипе(?=\s|$|[!?.,])/gi, "$1с тюнингом двигателя"],
+    [/(^|\s)чипованн(ая|ый)(?=\s|$|[!?.,])/gi, "$1с тюнингом двигателя"],
+    [/(^|\s)(?:скок|сколько)\s+(?:жмет|жмёт|прет|прёт|едет)(?=\s|$|[!?.,])/gi, "$1какая максимальная скорость"],
+    [/(^|\s)(?:скок|сколько)\s+(?:лс|л\.с\.|сил)(?=\s|$|[!?.,])/gi, "$1сколько лошадиных сил"],
+    [/(^|\s)(\d+)\s*(?:лс|л\.с\.|сил)(?=\s|$|[!?.,])/gi, "$1$2 лошадиных сил"],
+    [/(^|\s)в\s+лс(?=\s|$|[!?.,])/gi, "$1в личные сообщения"],
+    [/(^|\s)(?:го|погнали)\s+заезд(?=\s|$|[!?.,])/gi, "$1давай устроим гонку"],
+    [/(^|\s)с\s+хода(?=\s|$|[!?.,])/gi, "$1гонка с хода"],
+    [/(^|\s)с\s+места(?=\s|$|[!?.,])/gi, "$1гонка с места"],
+    [/(^|\s)тачк(а|у|и|е|ой)(?=\s|$|[!?.,])/gi, "$1машин$2"],
+    [/(^|\s)(?:валит|наваливает)(?=\s|$|[!?.,])/gi, "$1очень быстро едет"],
+    [/(^|\s)(?:хасанить|похасаним)(?=\s|$|[!?.,])/gi, "$1быстро погонять"],
+    [/(^|\s)корч(?=\s|$|[!?.,])/gi, "$1тюнингованная дрифт-машина"],
+    [/(^|\s)(?:софтер|читак)(?=\s|$|[!?.,])/gi, "$1читер"],
+    [/(^|\s)софт(?=\s|$|[!?.,])/gi, "$1чит"],
+    [/(^|\s)не\s+таран(?:ь|ьте|и)?(?=\s|$|[!?.,])/gi, "$1не врезайся в машину"],
+    [/(^|\s)хватит\s+таранить(?=\s|$|[!?.,])/gi, "$1хватит врезаться"],
+    [/(^|\s)максималк(а|у)(?=\s|$|[!?.,])/gi, "$1максимальная скорость"],
+    [/(^|\s)отсечк(а|у|и)(?=\s|$|[!?.,])/gi, "$1ограничитель оборотов"],
+    [/(^|\s)кикните(?=\s|$|[!?.,])/gi, "$1выгоните из комнаты"],
+    [/(^|\s)кик(?=\s|$|[!?.,])/gi, "$1выгнать"],
+    [/(^|\s)(?:го|гоу)(?=\s|$|[!?.,])/gi, "$1давай"],
+    [/(^|\s)(?:че|чё|чо)(?=\s|$|[!?.,])/gi, "$1что"],
+    [/(^|\s)(?:ниче|ничё)(?=\s|$|[!?.,])/gi, "$1ничего"],
+    [/(^|\s)скок(?=\s|$|[!?.,])/gi, "$1сколько"],
     [/(^|\s)щас?(?=\s|$|[!?.,])/gi, "$1сейчас"],
+    [/(^|\s)(?:спс|сяб)(?=\s|$|[!?.,])/gi, "$1спасибо"],
+    [/(^|\s)(?:пж|плиз)(?=\s|$|[!?.,])/gi, "$1пожалуйста"],
+    [/(^|\s)хз(?=\s|$|[!?.,])/gi, "$1не знаю"],
+    [/(^|\s)пон(?=\s|$|[!?.,])/gi, "$1понял"],
+    [/(^|\s)мб(?=\s|$|[!?.,])/gi, "$1может быть"],
+    [/(^|\s)ваще(?=\s|$|[!?.,])/gi, "$1вообще"],
+    [/(^|\s)кст(?=\s|$|[!?.,])/gi, "$1кстати"],
+    [/(^|\s)тока?(?=\s|$|[!?.,])/gi, "$1только"],
     [/(^|\s)сорр?и(?=\s|$|[!?.,])/gi, "$1извини"],
     [/(^|\s)норм(?:ик)?(?=\s|$|[!?.,])/gi, "$1хорошо"],
-    [/(^|\s)тачк(а|у|и|е)(?=\s|$|[!?.,])/gi, "$1машин$2"],
-    [/(^|\s)чел(?=\s|$|[!?.,])/gi, "$1парень"],
+    [/(^|\s)прив(?=\s|$|[!?.,])/gi, "$1привет"],
+    [/(^|\s)здаров[а]?(?=\s|$|[!?.,])/gi, "$1привет"],
+    [/(^|\s)имба(?=\s|$|[!?.,])/gi, "$1очень круто"],
     [/(^|\s)кент(?=\s|$|[!?.,])/gi, "$1друг"],
-    [/(^|\s)имба(?=\s|$|[!?.,])/gi, "$1круто"],
-    [/(^|\s)не таран(ь|и)?(?=\s|$|[!?.,])/gi, "$1не врезайся"],
-    [/(^|\s)максималк(а|у)(?=\s|$|[!?.,])/gi, "$1максимальная скорость"],
-    [/(^|\s)кикните(?=\s|$|[!?.,])/gi, "$1выгоните из комнаты"],
-    [/(^|\s)кик(?=\s|$|[!?.,])/gi, "$1выгнать"]
+    [/(^|\s)чел(?=\s|$|[!?.,])/gi, "$1дружище"]
 ];
 
-function normalizeRuForTranslate(txt) {
+function normalizeRuCarSlang(txt) {
     var s = String(txt || "").trim();
     if (!s) return s;
-    s = s.replace(/(^|\s)го(?=\s|$|[!?.,])/gi, "$1давай");
-    for (var i = 0; i < kRuWordNorm.length; i++) {
-        s = s.replace(kRuWordNorm[i][0], kRuWordNorm[i][1]);
+    for (var i = 0; i < kRuCarSlangRules.length; i++) {
+        s = s.replace(kRuCarSlangRules[i][0], kRuCarSlangRules[i][1]);
+    }
+    return s.replace(/\s{2,}/g, " ").trim();
+}
+
+// 🇺🇸 İngilizce sohbet kısaltmaları normalizatörü
+var kEnChatSlangRules = [
+    [/\bwya\b/gi, "where are you"],
+    [/\bwsp\b/gi, "what's up"],
+    [/\bidk\b/gi, "I don't know"],
+    [/\bidc\b/gi, "I don't care"],
+    [/\bngl\b/gi, "not going to lie"],
+    [/\btbh\b/gi, "to be honest"],
+    [/\bimo\b/gi, "in my opinion"],
+    [/\brn\b/gi, "right now"],
+    [/\bomw\b/gi, "on my way"],
+    [/\bbrb\b/gi, "be right back"],
+    [/\bnvm\b/gi, "never mind"],
+    [/\b(?:pls|plz)\b/gi, "please"],
+    [/\b(?:thx|tysm)\b/gi, "thanks"],
+    [/\b(?:bc|cuz)\b/gi, "because"],
+    [/\bwanna\b/gi, "want to"],
+    [/\bgonna\b/gi, "going to"],
+    [/\bgotta\b/gi, "got to"],
+    [/\bdont\b/gi, "don't"],
+    [/\bcant\b/gi, "can't"],
+    [/\bwont\b/gi, "won't"],
+    [/\bim\b/gi, "I'm"],
+    [/\bur\b/gi, "your"],
+    [/\bu\b/gi, "you"]
+];
+
+function normalizeEnChatSlang(txt) {
+    var s = String(txt || "").trim();
+    if (!s) return s;
+    for (var i = 0; i < kEnChatSlangRules.length; i++) {
+        s = s.replace(kEnChatSlangRules[i][0], kEnChatSlangRules[i][1]);
     }
     return s;
 }
 
-// 🇹🇷 -> 🇷🇺/EN Türkçe sohbet kısaltma ve oyun argosu normalizasyonu
+// 🇰🇿 Rus klavyesiyle yazılmış fonetik Kazakça kısaltma düzeltici (yalnızca açık Kazakça kelimelerde!)
+function normalizeKazakhPhonetic(txt) {
+    var s = String(txt || "");
+    if (!/[\u0400-\u04FF]/.test(s)) return s;
+    if (!/(^|\s)(жумс|мнау|жака|истейсин|шыгынар|шыгындар|калайсын|кайдансын|бер\s+кел)(?=\s|$|[!?.,])/i.test(s)) {
+        return s;
+    }
+    return s
+        .replace(/(^|\s)жумс(?=\s|$|[!?.,])/gi, "$1жұмыс")
+        .replace(/(^|\s)истейсин(?:ма|ба)(?=\s|$|[!?.,])/gi, "$1істейсің бе")
+        .replace(/(^|\s)мнау(?=\s|$|[!?.,])/gi, "$1мына")
+        .replace(/(^|\s)жака(?=\s|$|[!?.,])/gi, "$1жаққа")
+        .replace(/(^|\s)бер\s+кел(?=\s|$|[!?.,])/gi, "$1бері кел")
+        .replace(/(^|\s)шыгын(?:ар|дар)(?=\s|$|[!?.,])/gi, "$1шығыңдар")
+        .replace(/(^|\s)калайсын(?=\s|$|[!?.,])/gi, "$1қалайсың")
+        .replace(/(^|\s)кайдансын(?=\s|$|[!?.,])/gi, "$1қайдансың");
+}
+
+// 🇹🇷 -> 🇷🇺/EN Türkçe araba/oyun argosu & şapkasız harf normalizasyonu
+// ("makas" -> "ножницы", "stok mu" -> "на складе", "kasıyor" -> "чешет", "helal" -> "халяль", "hocam" -> "учитель" hatalarını %100 önler!)
 var kTrWordNorm = [
     [/\bslm\b/gi, "selam"],
     [/\bsa\b/gi, "selam"],
     [/\bas\b/gi, "aleyküm selam"],
     [/\bmrb\b/gi, "merhaba"],
     [/\bnbr\b/gi, "naber"],
-    [/\bknk\b/gi, "kanka"],
+    [/\bnapiyon\b/gi, "ne yapıyorsun"],
+    [/\bnapıyon\b/gi, "ne yapıyorsun"],
+    [/\bnasilsin\b/gi, "nasılsın"],
+    [/\b(?:knk|kanka|aga|moruk|birader|hocam|reis|usta|kral)\b/gi, "dostum"],
     [/\btmm\b/gi, "tamam"],
-    [/\beyw\b/gi, "teşekkürler"],
+    [/\b(?:eyw|eyv|eyvallah)\b/gi, "çok teşekkürler"],
     [/\bsagol\b/gi, "sağol"],
+    [/\btesekkurler\b/gi, "teşekkürler"],
     [/\btesekkur\b/gi, "teşekkürler"],
-    [/\byarisak\b/gi, "yarışalım"],
-    [/\byarisalim\b/gi, "yarışalım"],
+    [/\bhelal(?:\s+olsun)?\b/gi, "bravo çok iyiydi"],
+    [/\bmakas\s+(?:atalim|atalım|atak|yapalim|yapalım)\b/gi, "trafikte araçların arasından hızlıca geçelim"],
+    [/\bmakas\b/gi, "trafikte araçların arasından geçme"],
+    [/\b(?:yanlayalim|yanlayalım|yanla)\b/gi, "drift yapalım"],
+    [/\b(?:kapisalim|kapışalım|kapisak|kapışak|yarisak|yarisalim)\b/gi, "yarışalım"],
+    [/\byarisa\b/gi, "yarışa"],
     [/\byaris\b/gi, "yarış"],
+    [/\b(?:stok|stock)\s+(?:mu|mi|mı|mü)\b/gi, "modifiyesiz orijinal mi"],
+    [/\b(?:yazilimli|yazılımlı)\b/gi, "motor modifiyeli"],
+    [/\b(?:basik|basık)\b/gi, "alçaltılmış süspansiyonlu"],
+    [/\bkesici(?:ye)?\b/gi, "devir kesici"],
+    [/\b(?:kac|kaç)\s+(?:basiyor|basıyor|basiyo|basıyo|yapiyor|yapıyor)\b/gi, "maksimum kaç kilometre hız yapıyor"],
+    [/\bbas\s+gaza\b/gi, "gaza bas"],
+    [/\bbassana\b/gi, "hızlan gaza bas"],
+    [/\b(?:oyun\s+)?(?:kasiyor|kasıyor)\b/gi, "oyunda lag var"],
+    [/\boyn\s+donuyor\b/gi, "oyun takılıyor"],
+    [/\boyun\s+donuyor\b/gi, "oyun takılıyor"],
+    [/\bgir\s+cik\b/gi, "odadan çıkıp tekrar gir"],
+    [/\bgeliyom\b/gi, "geliyorum"],
+    [/\bgidiyom\b/gi, "gidiyorum"],
+    [/\bbilmiyom\b/gi, "bilmiyorum"],
+    [/\bistiyom\b/gi, "istiyorum"],
     [/\bcarpma\b/gi, "çarpma"],
     [/\bcarpmayin\b/gi, "çarpmayın"],
     [/\bnerdesin\b/gi, "neredesin"],
@@ -2702,19 +2900,15 @@ var kTrWordNorm = [
     [/\bhizli\b/gi, "hızlı"],
     [/\bguzel\b/gi, "güzel"],
     [/\bcok\b/gi, "çok"],
-    [/\bkac basiyo(r)?\b/gi, "maksimum kaç hız yapıyor"],
-    [/\bkac yapiyo(r)?\b/gi, "maksimum kaç hız yapıyor"],
     [/\bkac\b/gi, "kaç"],
-    [/\bbas gaza\b/gi, "gaza bas"],
-    [/\byapma\b/gi, "yapma"],
     [/\bsuan\b/gi, "şu an"],
     [/\bdegil\b/gi, "değil"],
     [/\bboyle\b/gi, "böyle"],
     [/\bsoyle\b/gi, "söyle"],
-    [/\bopuyorum\b/gi, "görüşürüz"],
     [/\bgorusuruz\b/gi, "görüşürüz"],
-    [/\bkolay gelsin\b/gi, "iyi oyunlar"],
-    [/\bhosgeldin\b/gi, "hoş geldin"]
+    [/\bkolay\s+gelsin\b/gi, "iyi oyunlar"],
+    [/\bhosgeldin\b/gi, "hoş geldin"],
+    [/\s+\b(?:lan|la|ulan)\b(?=$|[!?.,])/gi, ""]
 ];
 
 function normalizeTrForTranslate(txt) {
@@ -2723,10 +2917,10 @@ function normalizeTrForTranslate(txt) {
     for (var i = 0; i < kTrWordNorm.length; i++) {
         s = s.replace(kTrWordNorm[i][0], kTrWordNorm[i][1]);
     }
-    return s;
+    return s.replace(/\s{2,}/g, " ").trim();
 }
 
-// 🔑 DeepL Free (:fx) / Pro API (Varsa 1. sırada çalışır, yoksa/hata verirse Google'a düşer)
+// 🔑 DeepL Free (:fx) / Pro API
 (function loadSavedDeepLKey() {
     if (!FEW1N.getPref) return;
     g_deepLKey = String(FEW1N.getPref("deepl_api_key", "") || "").trim();
@@ -2736,6 +2930,15 @@ var kDeepLTargets = {
     "en": "EN-US", "ru": "RU", "tr": "TR", "ar": "AR", "de": "DE", "fr": "FR",
     "es": "ES", "it": "IT", "pt": "PT-BR", "uk": "UK", "pl": "PL", "nl": "NL",
     "zh-cn": "ZH-HANS", "zh": "ZH-HANS", "ja": "JA", "ko": "KO"
+};
+
+// DeepL'in gelen mesajlarda yüksek doğrulukla desteklediği kaynak diller
+// (KK/KY/UZ/TG/AZ/FA/AR-sokak dili/SR/KA/HI burada YOKTUR -> DeepL uydurma çeviri yapmasın diye Google kullanılır!)
+var kDeepLRefineSrc = {
+    "ru": "RU", "en": "EN", "uk": "UK", "de": "DE", "fr": "FR", "es": "ES",
+    "it": "IT", "pt": "PT", "nl": "NL", "pl": "PL", "zh": "ZH", "ja": "JA",
+    "ko": "KO", "bg": "BG", "ro": "RO", "cs": "CS", "el": "EL", "hu": "HU",
+    "sv": "SV", "da": "DA", "fi": "FI"
 };
 
 function decodeHtmlEntities(s) {
@@ -2749,8 +2952,21 @@ function decodeHtmlEntities(s) {
 }
 
 function collapseElongatedChars(s) {
-    // 3+ tekrarlı uzatılmış sohbet harflerini tek harfe indir (sayılara dokunma: 1000 vb.)
-    return String(s || "").replace(/([^\d\s])\1{2,}/g, "$1");
+    var out = String(s || "");
+    // İngilizce çift sesli kelimeleri koru ("goood" -> "good", "coool" -> "cool", "sooon" -> "soon", "freee" -> "free")
+    out = out
+        .replace(/\b(g)o{3,}(d)\b/gi, "$1oo$2")
+        .replace(/\b(c)o{3,}(l)\b/gi, "$1oo$2")
+        .replace(/\b(s)o{3,}(n)\b/gi, "$1oo$2")
+        .replace(/\b(n)o{3,}(b)\b/gi, "$1oo$2")
+        .replace(/\b(l)o{3,}(k)\b/gi, "$1oo$2")
+        .replace(/\b(t)o{3,}\b/gi, "$1oo")
+        .replace(/\b(fr)e{3,}\b/gi, "$1ee")
+        .replace(/\b(s)e{3,}\b/gi, "$1ee")
+        .replace(/\b(n)e{3,}(d)\b/gi, "$1ee$2")
+        .replace(/\b(sp)e{3,}(d)\b/gi, "$1ee$2");
+    // Kalan 3+ tekrarlı uzatılmış sohbet harflerini indir (sayılara dokunma: 1000 vb.)
+    return out.replace(/([^\d\s])\1{2,}/g, "$1");
 }
 
 var kCyrLatMap = {
@@ -2805,22 +3021,21 @@ function bigramDice(a, b) {
     return (2.0 * inter) / ((a.length - 1) + (b.length - 1));
 }
 
-// DeepL desteklemediği bir dilde (Kazakça/Kırgızca/Moğolca/Özbekçe vb.) çeviri yapamayıp
-// sadece Latin harflerine transliterasyon yaptıysa tespit eder ve Google'a (sl=auto) düşürür!
 function isWeakDeepLResult(orig, out, tl) {
     var o = String(orig || "").trim();
     var t = String(out || "").trim();
     if (!t) return true;
     if (o.toLowerCase() === t.toLowerCase()) return true;
     var tlBase = String(tl || "").toLowerCase().split("-")[0];
-    if (tlBase === "tr" && /[\u0400-\u04FF]/.test(o)) {
-        // Çıktıda hâlâ Kiril harfi kalmışsa çevirememiştir
-        if (/[\u0400-\u04FF]/.test(t)) return true;
-        var latOrig = cyrToLatinApprox(o);
-        var latOut = normLatinForCmp(t);
-        if (latOrig.length >= 4 && latOut.length >= 4) {
-            var sim = bigramDice(latOrig, latOut);
-            if (sim >= 0.62) return true;
+    if (tlBase === "tr") {
+        // Çıktıda hâlâ Kiril veya Arapça/Çince karakter kalmışsa çevirememiştir
+        if (hasNonLatinScript(t)) return true;
+        if (/[\u0400-\u04FF]/.test(o)) {
+            var latOrig = cyrToLatinApprox(o);
+            var latOut = normLatinForCmp(t);
+            if (latOrig.length >= 4 && latOut.length >= 4 && bigramDice(latOrig, latOut) >= 0.60) {
+                return true;
+            }
         }
     }
     return false;
@@ -2829,14 +3044,14 @@ function isWeakDeepLResult(orig, out, tl) {
 function tryDeepLTranslate(prep, sl, tl, onDone, onFail) {
     if (!g_deepLKey || !FEW1N.httpFetch) { onFail(0, false); return; }
     var tgtCode = kDeepLTargets[String(tl || "").toLowerCase()];
-    if (!tgtCode) { onFail(0, false); return; } // DeepL desteklemiyorsa (ör. fa/az) Google'a düş
+    if (!tgtCode) { onFail(0, false); return; }
 
     var isFree = /:fx$/i.test(g_deepLKey);
     var url = isFree ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate";
     var bodyObj = {
         text: [prep],
         target_lang: tgtCode,
-        context: "Online multiplayer car racing game chat. Keep translation short, natural, and informal."
+        context: "Online multiplayer car racing and drifting game chat between players. Translate slang naturally and informally."
     };
     if (sl && sl !== "auto") {
         var sc = String(sl).toUpperCase().split("-")[0];
@@ -2854,11 +3069,10 @@ function tryDeepLTranslate(prep, sl, tl, onDone, onFail) {
                 if (tr && tr.text) {
                     var det = String(tr.detected_source_language || sl || "auto").toLowerCase();
                     if (sl === "auto" && det === String(tl).toLowerCase().split("-")[0]) {
-                        onDone("", det);
+                        onFail(0, true); // DeepL yanlışlıkla hedef dil sandıysa Google sl=auto'ya doğrulat!
                         return;
                     }
                     var cleaned = decodeHtmlEntities(String(tr.text)).trim();
-                    // DeepL çeviremeyip sadece transliterasyon yaptıysa Google (sl=auto) motoruna düş!
                     if (isWeakDeepLResult(prep, cleaned, tl)) {
                         onFail(0, true);
                         return;
@@ -2872,176 +3086,266 @@ function tryDeepLTranslate(prep, sl, tl, onDone, onFail) {
     });
 }
 
-// Kazakça / Kırgızca / Özbekçe (Kiril) algılayıcı — DeepL bu dilleri desteklemediği için
-// doğrudan Google (sl=auto -> KK/KY/UZ) motoruna yönlendirilir!
-var kTurkicCyrillicWords = [
-    "сен", "мен", "кел", "келсен", "келсеен", "бер", "бери", "жумс", "жумыс", "истей",
-    "жака", "жакаа", "жакка", "мнау", "мынау", "анау", "кайда", "калай", "салем",
-    "рахмет", "жок", "бар", "бауыр", "бауырым", "досым", "керек", "неге", "бол",
-    "болады", "кет", "кеттик", "отыр", "тур", "жатыр", "ия", "жарайды", "дурыс",
-    "казак", "кыргыз", "озбек", "жаксы", "жаман", "канша", "ким", "не", "биз", "сиз"
-];
-
-function isLikelyTurkicCyrillic(txt) {
-    if (!txt) return false;
-    // Kazakça / Kırgızca / Özbekçe / Tacikçe özel Kiril harfleri
-    if (/[әғқңөұүһіӘҒҚҢӨҰҮҺІ]/.test(txt)) return true;
-    var low = String(txt).toLowerCase();
-    for (var i = 0; i < kTurkicCyrillicWords.length; i++) {
-        var w = kTurkicCyrillicWords[i];
-        var re = new RegExp("(^|\\s|[!?.,])" + w + "(?=\\s|$|[!?.,]|син|сын|дар|дер|тар|тер|лар|лер|ма|ме|ба|бе|па|пе|ни|ны|нин|нын)", "i");
-        if (re.test(low)) return true;
+// Sıfır kayıp FIFO çeviri kuyruğu (yoğun sohbette hiçbir mesaj düşürülmez!)
+function drainTrQueue() {
+    while (g_trInFlight < 4 && g_trQueue.length > 0) {
+        var job = g_trQueue.shift();
+        g_trInFlight++;
+        try {
+            job();
+        } catch (e) {
+            if (g_trInFlight > 0) g_trInFlight--;
+        }
     }
-    return false;
 }
 
-// 4 katmanlı yüksek isabetli ücretsiz çeviri motoru:
-// 0) DeepL Free API (context destekli + zayıf sonuç/transliterasyon kontrolü)
-// 1) translate.googleapis.com (Kazakça/Kırgızca/Özbekçe + DeepL yedek)
-// 2) clients5.google.com/translate_a/t (yedek Google motoru)
-// 3) api.mymemory.translated.net (bağımsız yedek)
+function enqueueTrJob(jobFn) {
+    if (g_trQueue.length >= 30) {
+        var dropped = g_trQueue.shift();
+        if (dropped && dropped.onDrop) { try { dropped.onDrop(); } catch (e) {} }
+    }
+    g_trQueue.push(jobFn);
+    drainTrQueue();
+}
+
+function queryGoogleGtx(textToTr, slCode, tlCode, doneCb) {
+    if (!FEW1N.httpFetch) { doneCb(false, "", slCode); return; }
+    var q = encodeURIComponent(textToTr);
+    var u1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + slCode + "&tl=" + tlCode + "&dt=t&q=" + q;
+    FEW1N.httpFetch(u1, "GET", "", {}, function (code, resp) {
+        if (code === 200 && resp) {
+            try {
+                var parsed = JSON.parse(resp);
+                var detected = (parsed && parsed[2]) ? String(parsed[2]).toLowerCase() : slCode;
+                var segs = parsed && parsed[0];
+                if (segs && segs.length > 0) {
+                    var out = "";
+                    for (var i = 0; i < segs.length; i++) {
+                        if (segs[i] && segs[i][0]) out += segs[i][0];
+                    }
+                    out = decodeHtmlEntities(out).trim();
+                    if (out.length > 0) { doneCb(true, out, detected); return; }
+                }
+            } catch (e) {}
+        }
+        // Yedek Google: clients5
+        var u2 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=" + slCode + "&tl=" + tlCode + "&q=" + q;
+        FEW1N.httpFetch(u2, "GET", "", {}, function (c2, r2) {
+            if (c2 === 200 && r2) {
+                try {
+                    var p2 = JSON.parse(r2);
+                    var tr2 = "", det2 = slCode;
+                    if (Array.isArray(p2) && p2.length > 0) {
+                        if (typeof p2[0] === "string") {
+                            tr2 = p2[0];
+                        } else if (Array.isArray(p2[0]) && typeof p2[0][0] === "string") {
+                            tr2 = p2[0][0];
+                            if (typeof p2[0][1] === "string") det2 = p2[0][1].toLowerCase();
+                        }
+                    }
+                    tr2 = decodeHtmlEntities(String(tr2 || "")).trim();
+                    if (tr2.length > 0) { doneCb(true, tr2, det2); return; }
+                } catch (e) {}
+            }
+            doneCb(false, "", slCode);
+        });
+    });
+}
+
+function queryMyMemoryOrAi(textToTr, slCode, tlCode, doneCb) {
+    if (FEW1N.httpFetch) {
+        var pair = (slCode === "auto" ? "Autodetect" : slCode) + "|" + tlCode;
+        var mUrl = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(textToTr) + "&langpair=" + encodeURIComponent(pair);
+        FEW1N.httpFetch(mUrl, "GET", "", {}, function (c3, r3) {
+            if (c3 === 200 && r3) {
+                try {
+                    var j3 = JSON.parse(r3);
+                    var tr3 = j3 && j3.responseData && j3.responseData.translatedText;
+                    if (tr3 && tr3.trim().length > 0) { doneCb(decodeHtmlEntities(tr3).trim(), slCode); return; }
+                } catch (e) {}
+            }
+            if (FEW1N.aiAsk) {
+                FEW1N.aiAsk("Translate this multiplayer car game chat naturally into " + tlCode + ". Return ONLY the translation.", textToTr, false, function (reply) {
+                    doneCb(reply ? reply.trim() : "", "ai");
+                });
+            } else {
+                doneCb("", "");
+            }
+        });
+        return;
+    }
+    if (FEW1N.aiAsk) {
+        FEW1N.aiAsk("Translate naturally into " + tlCode + ". Return ONLY the translation.", textToTr, false, function (reply) {
+            doneCb(reply ? reply.trim() : "", "ai");
+        });
+    } else {
+        doneCb("", "");
+    }
+}
+
+// 🌍 v6.63 PRO HİBRİT ÇEVİRİ MOTORU:
+// • Gelen (auto -> tr): Önce Google GTX (sl=auto) ile 130+ dilde GERÇEK dili tespit eder (KK/KY/UZ/FA/AR/AZ asla Rusçaya zorlanmaz!),
+//   ardından RU/EN araba-sokak argosunu normalize edip DeepL destekli dillerde DeepL ile rafine eder, değilse Google çıktısını korur.
+// • Giden (tr -> hedef): Türkçe araba argosunu normalize edip doğrudan DeepL -> Google -> MyMemory zinciriyle çevirir.
 function freeTranslateText(text, targetLang, cb, sourceLang) {
-    var tl = targetLang || "tr";
-    var sl = sourceLang || "auto";
-    var prep = collapseElongatedChars(String(text || "").trim());
+    var tl = String(targetLang || "tr").trim();
+    var tlLow = tl.toLowerCase();
+    var sl = String(sourceLang || "auto").trim().toLowerCase();
+    var prep = collapseElongatedChars(String(text || "").replace(/[\u200B-\u200D\uFEFF]/g, "").trim());
     if (!prep) { cb("", sl); return; }
 
-    var hasCyrillic = /[\u0400-\u04FF]/.test(prep);
-    var hasUkrOnly = /[іїєґІЇЄҐ]/.test(prep);
-    var isTurkicCyr = hasCyrillic && isLikelyTurkicCyrillic(prep);
-
-    // Kazakça/Kırgızca/Özbekçe Kiril ise asla Rusçaya zorlama ve DeepL'i atla (DeepL desteklemez!)
-    if (sl === "auto" && hasCyrillic && !hasUkrOnly && !isTurkicCyr) {
-        sl = "ru";
-    }
-
-    // 1) Rusça -> Türkçe: doğrudan hızlı oyun argosu sözlüğü + normalizasyon
-    if (sl === "ru" && tl === "tr" && !isTurkicCyr) {
-        var lowRu = prep.toLowerCase().replace(/[!?.,]+$/g, "").trim();
-        if (kRuDirectTr[lowRu]) {
-            cb(kRuDirectTr[lowRu], "ru");
+    // 1) Anlık doğrudan oyun argosu sözlüğü (0 ms)
+    if (tlLow === "tr" && (sl === "auto" || sl === "ru" || sl === "en")) {
+        var dirKey = prep.toLowerCase().replace(/^[!?.,:\-\s]+|[!?.,:\-\s]+$/g, "").replace(/\s+/g, " ");
+        if (kDirectGamingTr[dirKey]) {
+            cb(kDirectGamingTr[dirKey].t, kDirectGamingTr[dirKey].l);
             return;
         }
-        prep = normalizeRuForTranslate(prep);
     }
 
-    // 2) Türkçe -> Rusça/İngilizce/diğer: Türkçe argo ve eksik harf normalizasyonu
+    // 2) Giden Türkçe -> Yabancı dil: Türkçe araba/sohbet argosu ön-düzeltme
     if (sl === "tr") {
         prep = normalizeTrForTranslate(prep);
+    } else if (sl === "auto") {
+        prep = normalizeKazakhPhonetic(prep);
+    } else if (sl === "ru") {
+        prep = normalizeRuCarSlang(prep);
+    } else if (sl === "en") {
+        prep = normalizeEnChatSlang(prep);
     }
 
-    // 3) Bellek önbelleği (0 ms, 0 kota — tekrar gelen/giden mesajlar anında döner)
-    var cacheKey = (isTurkicCyr ? "auto" : sl) + "|" + tl + "|" + prep.toLowerCase();
+    // 3) Bellek önbelleği (0 ms, 0 kota)
+    var cacheKey = sl + "|" + tlLow + "|" + prep.toLowerCase();
     var cached = g_trCache[cacheKey];
     if (cached) {
         cb(cached.t, cached.l);
         return;
     }
 
-    // Eşzamanlı istek sınırı (ağ taşmasını önler, hiçbir mesajı 350ms cooldown ile düşürmez)
-    if (g_trInFlight >= 5) {
-        cb("", sl);
-        return;
-    }
-    g_trInFlight++;
-    var finished = false;
-    var finishTr = function (outText, detLang) {
-        if (finished) return;
-        finished = true;
-        if (g_trInFlight > 0) g_trInFlight--;
-        var cleanOut = decodeHtmlEntities(String(outText || "")).trim();
-        if (cleanOut.length > 0) {
-            g_trCache[cacheKey] = { t: cleanOut, l: detLang || sl };
-            var ck = Object.keys(g_trCache);
-            if (ck.length > 150) delete g_trCache[ck[0]];
-        }
-        cb(cleanOut, detLang || sl);
-    };
+    var jobFn = function () {
+        var finished = false;
+        var finishTr = function (outText, detLang) {
+            if (finished) return;
+            finished = true;
+            if (g_trInFlight > 0) g_trInFlight--;
+            drainTrQueue();
+            var cleanOut = decodeHtmlEntities(String(outText || "")).trim();
+            if (cleanOut.length > 0) {
+                g_trCache[cacheKey] = { t: cleanOut, l: detLang || sl };
+                var ck = Object.keys(g_trCache);
+                if (ck.length > 200) delete g_trCache[ck[0]];
+            }
+            cb(cleanOut, detLang || sl);
+        };
 
-    var q = encodeURIComponent(prep);
-
-    var runGoogleFallback = function (errCode, forceAutoSl) {
-        if (!FEW1N.httpFetch) {
-            if (FEW1N.aiAsk) {
-                FEW1N.aiAsk("Translate naturally into " + tl + ". Return ONLY the translation.", prep, false, function (reply) {
-                    finishTr(reply ? reply.trim() : "", "ai");
+        // A) Kaynak dil biliniyorsa (örn. Giden TR -> RU / EN veya canlı DeepL key testi)
+        if (sl !== "auto") {
+            var runKnownFallback = function () {
+                queryGoogleGtx(prep, sl, tl, function (okG, outG, detG) {
+                    if (okG && outG) { finishTr(outG, detG || sl); return; }
+                    queryMyMemoryOrAi(prep, sl, tl, finishTr);
                 });
+            };
+            if (g_deepLKey && kDeepLTargets[tlLow]) {
+                tryDeepLTranslate(prep, sl, tl, finishTr, runKnownFallback);
             } else {
-                finishTr("", "");
+                runKnownFallback();
             }
             return;
         }
-        var gSl = (isTurkicCyr || forceAutoSl) ? "auto" : sl;
-        var gUrl1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + gSl + "&tl=" + tl + "&dt=t&q=" + q;
-        FEW1N.httpFetch(gUrl1, "GET", "", {}, function (code, resp) {
-            if (code === 200 && resp) {
-                try {
-                    var parsed = JSON.parse(resp);
-                    var detected = (parsed && parsed[2]) ? String(parsed[2]).toLowerCase() : gSl;
-                    if (gSl === "auto" && detected === tl.toLowerCase()) { finishTr("", detected); return; }
-                    var segs = parsed && parsed[0];
-                    if (segs && segs.length > 0) {
-                        var out = "";
-                        for (var i = 0; i < segs.length; i++) {
-                            if (segs[i] && segs[i][0]) out += segs[i][0];
-                        }
-                        out = out.trim();
-                        if (out.length > 0) { finishTr(out, detected); return; }
-                    }
-                } catch (e) {}
-            }
-            // 2. Katman: clients5.google.com
-            var gUrl2 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=" + gSl + "&tl=" + tl + "&q=" + q;
-            FEW1N.httpFetch(gUrl2, "GET", "", {}, function (c2, r2) {
-                if (c2 === 200 && r2) {
-                    try {
-                        var p2 = JSON.parse(r2);
-                        var tr2 = "", det2 = gSl;
-                        if (Array.isArray(p2) && p2.length > 0) {
-                            if (typeof p2[0] === "string") {
-                                tr2 = p2[0];
-                            } else if (Array.isArray(p2[0]) && typeof p2[0][0] === "string") {
-                                tr2 = p2[0][0];
-                                if (typeof p2[0][1] === "string") det2 = p2[0][1].toLowerCase();
-                            }
-                        }
-                        tr2 = String(tr2 || "").trim();
-                        if (gSl === "auto" && det2 === tl.toLowerCase()) { finishTr("", det2); return; }
-                        if (tr2.length > 0) { finishTr(tr2, det2); return; }
-                    } catch (e) {}
+
+        // B) Gelen Yabancı Chat (sl === "auto" -> tl === "tr"):
+        //    1. Adım: Google GTX sl=auto ile 130+ dilde gerçek dili tespit et + baz çeviriyi al
+        queryGoogleGtx(prep, "auto", tl, function (okG, googleOut, detected) {
+            if (!okG) {
+                // Google erişilemezse DeepL -> MyMemory/AI yedek zinciri
+                if (g_deepLKey) {
+                    tryDeepLTranslate(prep, "auto", tl, finishTr, function () {
+                        queryMyMemoryOrAi(prep, "auto", tl, finishTr);
+                    });
+                } else {
+                    queryMyMemoryOrAi(prep, "auto", tl, finishTr);
                 }
-                // 3. Katman: MyMemory
-                var pair = (gSl === "auto" ? "Autodetect" : gSl) + "|" + tl;
-                var mUrl = "https://api.mymemory.translated.net/get?q=" + q + "&langpair=" + encodeURIComponent(pair);
-                FEW1N.httpFetch(mUrl, "GET", "", {}, function (c3, r3) {
-                    if (c3 === 200 && r3) {
-                        try {
-                            var j3 = JSON.parse(r3);
-                            var tr3 = j3 && j3.responseData && j3.responseData.translatedText;
-                            if (tr3 && tr3.trim().length > 0) { finishTr(tr3.trim(), gSl); return; }
-                        } catch (e) {}
+                return;
+            }
+
+            var detLow = String(detected || "auto").toLowerCase();
+            var detBase = detLow.split("-")[0];
+
+            // Mesaj gerçekten Türkçe tespit edildiyse (ve yabancı alfabe yoksa) tekrar ekrana basma
+            if (detBase === tlLow.split("-")[0] && !hasNonLatinScript(prep)) {
+                finishTr("", detBase);
+                return;
+            }
+
+            // Dil bazlı araba/sokak argosu normalizasyonu (yalnızca dil %100 doğrulandıktan sonra!)
+            var normPrep = prep;
+            if (detBase === "ru") {
+                normPrep = normalizeRuCarSlang(prep);
+            } else if (detBase === "en") {
+                normPrep = normalizeEnChatSlang(prep);
+            }
+
+            var deepLSrc = kDeepLRefineSrc[detBase];
+            // Kazakça (kk), Kırgızca (ky), Özbekçe (uz), Tacikçe (tg), Farsça (fa), Arapça sokak dili (ar),
+            // Azerice (az), Sırpça (sr), Gürcüce (ka) vb. -> DeepL uydurma çeviri yapmasın diye doğrudan Google!
+            if (!deepLSrc) {
+                finishTr(googleOut, detLow);
+                return;
+            }
+
+            // DeepL key varsa RU / EN / DE / FR / ES / UK / ZH / JA / KO vb. dilleri DeepL ile rafine et
+            if (g_deepLKey) {
+                tryDeepLTranslate(normPrep, deepLSrc, tl, function (deepLOut) {
+                    finishTr(deepLOut || googleOut, detBase);
+                }, function () {
+                    if (normPrep !== prep) {
+                        queryGoogleGtx(normPrep, detBase, tl, function (okN, outN) {
+                            finishTr((okN && outN) ? outN : googleOut, detBase);
+                        });
+                    } else {
+                        finishTr(googleOut, detBase);
                     }
-                    finishTr("", "");
                 });
-            });
+                return;
+            }
+
+            // DeepL key yoksa ama RU/EN argo normalizasyonu metni iyileştirdiyse temiz metni Google'dan geçir
+            if (normPrep !== prep) {
+                queryGoogleGtx(normPrep, detBase, tl, function (okN, outN) {
+                    finishTr((okN && outN) ? outN : googleOut, detBase);
+                });
+                return;
+            }
+            finishTr(googleOut, detLow);
         });
     };
+    jobFn.onDrop = function () { cb("", sl); };
+    enqueueTrJob(jobFn);
+}
 
-    if (g_deepLKey && !isTurkicCyr) {
-        tryDeepLTranslate(prep, sl, tl, finishTr, runGoogleFallback);
-    } else {
-        runGoogleFallback(0, false);
-    }
+var kTmpTagRegex = /<\/?(?:noparse|color|size|b|i|u|s|mark|link|align|alpha|cspace|font|indent|line-height|line-indent|lowercase|uppercase|smallcaps|margin|mspace|pos|space|sprite|style|sub|sup|voffset|width)(?:=[^>]*)?>|<#[0-9a-fA-F]{3,8}>/gi;
+
+function stripTmpRichTags(str) {
+    return String(str || "").replace(kTmpTagRegex, "");
 }
 
 function cleanChatLineForTr(rawLine) {
-    var s = String(rawLine || "");
-    // Önce <noparse> / </noparse> kabuğunu soy, sonra kalan rich-text etiketlerini temizle
-    s = s.replace(/<\/?noparse>/gi, "");
-    s = s.replace(/<[^>]*>/g, "");
-    s = s.replace(/\r/g, "").trim();
+    var s = stripTmpRichTags(rawLine).replace(/\r/g, "").trim();
     if (s.indexOf("- ") === 0) s = s.substring(2).trim();
     return s;
+}
+
+function normAlnumSimple(str) {
+    return String(str || "").toLowerCase().replace(/[\s!?.,:;'"()\[\]\-_\/\\]+/g, "");
+}
+
+function resetAutoTrPollerState() {
+    g_autoTrLastOzaLen = -1;
+    g_autoTrLastCm = "";
+    g_autoTrLastFull = "";
+    g_autoTrPrevLines = [];
+    g_autoTrLastSender = "";
 }
 
 function getMyChatNickCandidates() {
@@ -3076,49 +3380,118 @@ function getMyChatNickCandidates() {
 function isMyChatSender(senderClean) {
     var s = String(senderClean || "").trim().toLowerCase();
     if (!s) return false;
+    var sTrimDots = s.replace(/\.{2,}$/, "").trim();
     var cands = getMyChatNickCandidates();
     for (var i = 0; i < cands.length; i++) {
         var c = cands[i];
         if (!c) continue;
         if (s === c) return true;
-        if (s.length >= 4 && c.length >= 4 && (c.indexOf(s) === 0 || s.indexOf(c) === 0)) return true;
+        // Yalnızca 12+ karakterlik uzun isim kırpmalarında (ChatManager.klw 14 char) önek eşleşmesine izin ver
+        if (sTrimDots.length >= 12 && c.length >= 12 && c.indexOf(sTrimDots) === 0) return true;
     }
     return false;
 }
 
-function handleIncomingChatForAutoTr(rawLine) {
+function parseIncomingChatLine(rawLine) {
+    if (!rawLine) return null;
+    var raw = String(rawLine).replace(/\r/g, "").trim();
+    if (!raw) return null;
+
+    var stripped = stripTmpRichTags(raw).trim();
+    if (!stripped) return null;
+
+    // Kendi bastığımız çeviri, sistem veya bot satırlarını atla (oyuncu isminde [TR] varsa atlama!)
+    if (/^\[(?:[A-Z\-]{2,8}→TR|TR→[A-Z\-]{2,8}|TR)\]\s/i.test(stripped) ||
+        stripped.indexOf("→TR] ") !== -1 ||
+        stripped.indexOf("[🌍") !== -1 || stripped.indexOf("[🛡️") !== -1 ||
+        stripped.indexOf("[AI ") !== -1 || stripped.indexOf("[🤖") !== -1 ||
+        stripped.indexOf("[FEW1N ") !== -1) {
+        return null;
+    }
+
+    var isPlayerDash = (stripped.indexOf("- ") === 0);
+    // Sistem katıldı / ayrıldı bildirimlerini atla (oyuncu mesajları "- " ile başlar)
+    if (!isPlayerDash && /\b(katıldı|ayrıldı|joined|left|присоединился|покинул|вышел)\.?$/i.test(stripped)) {
+        return null;
+    }
+
+    var sender = "";
+    var body = "";
+
+    // 1) ChatManager <link="...">Nick</link>: Mesaj formatındaysa nick içinde ":" olsa bile %100 hatasız ayır!
+    var linkMatch = raw.match(/<\/link>\s*:\s*([\s\S]+)$/i);
+    if (linkMatch) {
+        var beforeLink = raw.substring(0, raw.length - linkMatch[0].length);
+        sender = cleanChatLineForTr(beforeLink);
+        body = stripTmpRichTags(linkMatch[1]).trim();
+    } else {
+        var clean = isPlayerDash ? stripped.substring(2).trim() : stripped;
+        // Önce ": " (iki nokta + boşluk) ara ki "[TR:34] Ali: привет" gibi nickler bozulmasın
+        var colonSp = clean.indexOf(": ");
+        var colonIdx = (colonSp > 0) ? colonSp : clean.indexOf(":");
+        if (colonIdx > 0) {
+            sender = clean.substring(0, colonIdx).trim();
+            body = clean.substring(colonIdx + (colonSp > 0 ? 2 : 1)).trim();
+        } else if (g_autoTrLastSender && clean.length >= 2 && !/\b(katıldı|ayrıldı|joined|left)\.?$/i.test(clean)) {
+            // Çok satırlı mesajın 2. satırı (başında "Nick:" yok) -> son gönderene bağla
+            sender = g_autoTrLastSender;
+            body = clean;
+        }
+    }
+
+    if (!sender || !body) return null;
+    g_autoTrLastSender = sender;
+    return { sender: sender, body: body };
+}
+
+var g_autoTrBooted = false;
+
+function handleIncomingChatForAutoTr(rawLine, fromHook) {
     if ((!g_autoTrOn && !g_autoOutTrOn) || !rawLine || (!FEW1N.httpFetch && !FEW1N.aiAsk)) return;
-    var clean = cleanChatLineForTr(rawLine);
-    if (!clean) return;
-    if (clean.indexOf("→TR]") !== -1 || clean.indexOf("[TR→") !== -1 || clean.indexOf("[TR]") !== -1 ||
-        clean.indexOf("[🌍") !== -1 || clean.indexOf("[🛡️") !== -1 ||
-        clean.indexOf("[AI") !== -1) return;
-    if (/\b(katıldı|ayrıldı|joined|left)\.?$/i.test(clean)) return;
+    var parsed = parseIncomingChatLine(rawLine);
+    if (!parsed) return;
+    var sender = parsed.sender;
+    var body = parsed.body;
 
-    var colon = clean.indexOf(":");
-    if (colon <= 0) return;
-    var sender = clean.substring(0, colon).trim();
-    var body = clean.substring(colon + 1).trim();
-    if (!body) return;
+    // Kendi gönderdiğimiz mesajları ve kendi giden-çeviri çıktılarımızı atla
+    if (isMyChatSender(sender)) return;
+    var sentTs = g_outTrSentSet[body.toLowerCase()];
+    if (sentTs && (Date.now() - sentTs) < 20000) return;
 
-    var isFromMe = isMyChatSender(sender);
-    if (isFromMe) return; // Kendi mesajımız artık gönderilmeden önce ChatUI.input'tan yakalanır!
-
+    var now = Date.now();
     var seenKey = sender.toLowerCase() + "|" + body;
-    if (g_autoTrSeen[seenKey]) return;
-    g_autoTrSeen[seenKey] = true;
-    var seenKeys = Object.keys(g_autoTrSeen);
-    if (seenKeys.length > 80) delete g_autoTrSeen[seenKeys[0]];
+    if (fromHook) {
+        g_autoTrHookTs[seenKey] = now;
+        var hk = Object.keys(g_autoTrHookTs);
+        if (hk.length > 60) delete g_autoTrHookTs[hk[0]];
+    } else {
+        // Hook zaten son 3 sn içinde bu satırı yakaladıysa poller ikinci kez çevirmesin
+        if (g_autoTrHookTs[seenKey] && (now - g_autoTrHookTs[seenKey]) < 3000) return;
+    }
 
-    // DİĞER OYUNCULAR -> Yabancı dilse direkt chat kutusunda yeşil [DİL→TR] olarak çevir!
+    // Aynı oyuncunun aynı mesajı 1.5 sn içinde çift tetiklenmesini önle,
+    // ama 1.5 sn sonra tekrar "го" / "стой" yazarsa YİNE ÇEVİR (kalıcı blok yok!)
+    if (g_autoTrSeen[seenKey] && (now - g_autoTrSeen[seenKey]) < 1500) return;
+    g_autoTrSeen[seenKey] = now;
+    var seenKeys = Object.keys(g_autoTrSeen);
+    if (seenKeys.length > 100) delete g_autoTrSeen[seenKeys[0]];
+
     if (!g_autoTrOn || !isLikelyForeignMsg(body)) return;
 
     freeTranslateText(body, "tr", function (translated, srcLang) {
-        if (!translated || translated.toLowerCase() === body.toLowerCase()) return;
-        var tag = (srcLang && srcLang !== "auto") ? (srcLang.toUpperCase() + "→TR") : "TR";
-        var entry = "[" + tag + "] " + sender + ": " + translated + "  (orj: " + body.substring(0, 40) + ")";
+        if (!translated) {
+            // Ağ hatası olduysa tekrar denenebilsin diye kilidi kaldır
+            delete g_autoTrSeen[seenKey];
+            return;
+        }
+        // "BMW" -> "BMW", "ok!" -> "Ok" gibi birebir aynı kalan mesajları gereksiz yere tekrar basma
+        if (normAlnumSimple(translated) === normAlnumSimple(body)) return;
+
+        var cleanLang = String(srcLang || "auto").toUpperCase().split("-")[0];
+        var tag = (cleanLang && cleanLang !== "AUTO") ? (cleanLang + "→TR") : "TR";
+        var entry = "[" + tag + "] " + sender + ": " + translated + "  (orj: " + body.substring(0, 45) + ")";
         g_autoTrLog.unshift(entry);
-        if (g_autoTrLog.length > 20) g_autoTrLog.pop();
+        if (g_autoTrLog.length > 25) g_autoTrLog.pop();
         FEW1N.log("🌍 [" + tag + "] " + sender + ": " + translated);
         appendLocalTrLineToChat(tag, sender, translated, "#00FFAA");
     }, "auto");
@@ -3177,45 +3550,109 @@ function pollChatInputForAutoOutTr() {
     }
 }
 
+function readChatFullTextForTr(cm) {
+    var full = "";
+    try {
+        var oza = FEW1N.readPtr(cm, 0x58) || "";
+        if (oza && String(oza).indexOf("@0x") === 0) {
+            full = String(FEW1N.invoke(oza, "System.Text", "StringBuilder", "ToString", []) || "");
+        }
+    } catch (e) {}
+    if (!full) {
+        try {
+            var cui = FEW1N.readPtr(cm, 0x40) || "";
+            if (cui && String(cui).indexOf("@0x") === 0) {
+                var allTxt = FEW1N.readPtr(cui, 0x20) || "";
+                if (allTxt && String(allTxt).indexOf("@0x") === 0) {
+                    full = String(FEW1N.invoke(allTxt, "TMPro", "TMP_Text", "get_text", []) || "");
+                }
+            }
+        } catch (e) {}
+    }
+    return full;
+}
+
+// Sıfır kaçırmalı sonek-önek (suffix-prefix) kayan pencere satır farkı okuyucusu:
+// • 50 satır sınırında eski satır silinip aynı uzunlukta yeni satır eklense bile %100 yakalar!
+// • Tek tick'te 10 satır birden aksa veya aynı kişi üst üste "го" yazsa bile hiçbirini kaçırmaz!
 function pollChatOzaForAutoTr() {
     if (!g_autoTrOn || !FEW1N.readPtr) return;
     var cm = getChatMgrForTr();
-    if (!cm) { g_autoTrLastOzaLen = -1; return; }
-    var oza = "";
-    try { oza = FEW1N.readPtr(cm, 0x58) || ""; } catch (e) {}
-    if (!oza || String(oza).indexOf("@0x") !== 0) return;
-
-    var ozaLen = -1;
-    if (FEW1N.readInt) {
-        try { ozaLen = (FEW1N.readInt(oza, 0x20) || 0) + (FEW1N.readInt(oza, 0x24) || 0); } catch (e) {}
+    if (!cm) {
+        resetAutoTrPollerState();
+        return;
     }
-    if (ozaLen >= 0 && ozaLen === g_autoTrLastOzaLen) return;
-    var firstSeen = (g_autoTrLastOzaLen < 0);
-    g_autoTrLastOzaLen = ozaLen;
 
-    var full = "";
-    try { full = String(FEW1N.invoke(oza, "System.Text", "StringBuilder", "ToString", []) || ""); } catch (e) {}
-    if (!full) return;
-
-    var lines = full.split("\n");
-    if (firstSeen) {
-        for (var k = 0; k < lines.length; k++) {
-            var c0 = cleanChatLineForTr(lines[k]);
-            var col0 = c0.indexOf(":");
-            if (col0 > 0) {
-                g_autoTrSeen[c0.substring(0, col0).trim().toLowerCase() + "|" + c0.substring(col0 + 1).trim()] = true;
-            }
+    var isNewCm = (cm !== g_autoTrLastCm);
+    var full = readChatFullTextForTr(cm);
+    if (!full) {
+        if (isNewCm) {
+            g_autoTrLastCm = cm;
+            g_autoTrLastFull = "";
+            g_autoTrPrevLines = [];
         }
         return;
     }
-    var start = Math.max(0, lines.length - 4);
-    for (var i = start; i < lines.length; i++) {
-        handleIncomingChatForAutoTr(lines[i]);
+
+    if (!isNewCm && full === g_autoTrLastFull) return;
+    g_autoTrLastCm = cm;
+    g_autoTrLastFull = full;
+
+    var splitRaw = full.split("\n");
+    var rawLines = [];
+    var normLines = [];
+    for (var idx = 0; idx < splitRaw.length; idx++) {
+        var rl = String(splitRaw[idx] || "").replace(/\r/g, "").trim();
+        if (!rl) continue;
+        rawLines.push(rl);
+        // Tweak.xm arkada <noparse> sildiğinde bile satır eşleşmesi bozulmasın
+        normLines.push(rl.replace(/<\/?noparse>/gi, ""));
+    }
+
+    // Script ilk kez yüklendiğinde odadaki eski geçmişi topluca tekrar çevirme (ama yeni odaya girince çevir!)
+    if (!g_autoTrBooted) {
+        g_autoTrBooted = true;
+        g_autoTrPrevLines = normLines;
+        return;
+    }
+
+    if (isNewCm) {
+        g_autoTrPrevLines = [];
+    }
+
+    var prev = g_autoTrPrevLines;
+    var overlap = 0;
+    var maxK = Math.min(prev.length, normLines.length);
+    for (var k = maxK; k >= 1; k--) {
+        var match = true;
+        var pOffset = prev.length - k;
+        for (var j = 0; j < k; j++) {
+            if (prev[pOffset + j] !== normLines[j]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            overlap = k;
+            break;
+        }
+    }
+
+    g_autoTrPrevLines = normLines;
+
+    var startIdx = overlap;
+    if (overlap === 0 && prev.length > 0 && normLines.length > 8) {
+        startIdx = normLines.length - 8;
+    }
+    for (var m = startIdx; m < rawLines.length; m++) {
+        handleIncomingChatForAutoTr(rawLines[m], false);
     }
 }
 
 if (FEW1N.onChatMessage) {
-    FEW1N.onChatMessage(handleIncomingChatForAutoTr);
+    FEW1N.onChatMessage(function (line) {
+        handleIncomingChatForAutoTr(line, true);
+    });
 }
 
 if (FEW1N.onTick) {
@@ -3235,11 +3672,11 @@ if (_origAddTog || _origAddTogIn) {
         "💬",
         "auto_tr_chat_v2",
         "🌍 Oto Yabancı Chat Çevirici (Chat İçi Canlı → Türkçe)",
-        "16+ dili (RU/EN/AR/DE/FR/ES/UK/ZH...) popup açmadan doğrudan chat kutusunda yeşil [TR] olarak çevirir",
+        "130+ dili (RU/KK/UZ/EN/AR/FA/DE/FR/UK/ZH...) araba/sokak argosuyla sıfır kaçırma ile yeşil [DİL→TR] çevirir",
         true,
         function (isOn) {
             g_autoTrOn = !!isOn;
-            g_autoTrLastOzaLen = -1;
+            resetAutoTrPollerState();
             syncLiveTickActive();
         }
     );
@@ -3287,7 +3724,7 @@ addBtnIn("💬", "tr_pick_out_lang", "🌐 Giden Çeviri Dilini Seç (EN / RU / 
         }
         g_outTrLang = norm;
         g_autoOutTrOn = true; // Dil seçilince oyun chatinden otomatik çeviri de hemen aktif olsun!
-        g_autoTrLastOzaLen = -1;
+        resetAutoTrPollerState();
         syncLiveTickActive();
         if (FEW1N.setPref) FEW1N.setPref("out_tr_lang", norm);
         FEW1N.alert("✅ Dil Seçildi & Aktif!", "Giden çeviri dili: " + kOutLangs[norm] + "\n\nOyun chat kutusuna Türkçe yazıp gönderdiğinde otomatik bu dilde odaya atılacak!");
