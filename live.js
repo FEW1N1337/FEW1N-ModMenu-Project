@@ -1,8 +1,8 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.64 — 🇷🇺 RUSÇA DERİN SOHBET & ARABA ARGOSU MOTORU (HOMOGLYPH + CAPS + DRIFT/TAKAS)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.65 — 🇹🇷 TÜRKÇE MESAJLARI ASLA ÇEVİRME KALKANI (3 KATMANLI KORUMA)
 // ============================================================================
 
-FEW1N.setMeta("6.64", "🇷🇺 Rusça Derin Çeviri Fix: Sansür aşma (Latin-Kiril karışık harf) tamiri + BÜYÜK HARF düzeltme + 90+ Rusça Drift/Kamber/Takas/Araba argosu");
+FEW1N.setMeta("6.65", "🇹🇷 Türkçe Mesajları Çevirmeme Fix: 200+ kelime + Türkçe ek analizi (-iyorum/-miyor/-misin/var mı) + şapkasız harf (cok guzel -> çok güzel) kalkanı");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
@@ -2539,14 +2539,44 @@ var kOutLangs = {
     if (kOutLangs[saved]) g_outTrLang = saved;
 })();
 
-// Yalnızca %100 Türkçe olan (İngilizce/Fransızca/Almanca/Rusça translit ile çakışmayan) kelimeler
+// 🇹🇷 1. KATMAN TÜRKÇE KALKANI: Şapkasız (mobil klavye) + şapkalı %100 Türkçe kelime ve ek algılayıcı
 var kTrPureWords = [
-    "selam", "slm", "merhaba", "mrb", "naber", "nbr", "nasilsin", "nasılsın",
-    "kanka", "knk", "eyvallah", "eyw", "sagol", "sağol", "tesekkur", "tesekkurler",
-    "tamam", "tmm", "evet", "hayir", "aynen", "kardes", "kardesim", "hocam",
-    "nerdesin", "neredesin", "geliyorum", "geldim", "gittim", "carpmayin",
-    "yarisalim", "yarisak", "degil", "olmaz", "hosgeldin"
+    "selam", "slm", "merhaba", "mrb", "naber", "nbr", "nasilsin", "nasilsiniz", "nasılsın", "napiyon", "iyiyim",
+    "kanka", "knk", "kardes", "kardesim", "krds", "abi", "abim", "abla", "reis", "hocam", "usta", "kral", "aga",
+    "moruk", "birader", "beyler", "gencler", "arkadaslar", "dostum", "dostlar", "oglum", "ulan",
+    "eyvallah", "eyw", "eyv", "sagol", "tesekkur", "tesekkurler", "tsk", "lutfen", "kusura", "gorusuruz",
+    "hosgeldin", "hosbulduk", "gunaydin", "tamam", "tmm", "evet", "hayir", "peki", "aynen", "tabii",
+    "bence", "sence", "zaten", "hemen", "simdi", "suan", "sonra", "biraz", "baya", "degil", "yok",
+    "varmi", "yokmu", "olsun", "olmaz", "olur", "olabilir", "bakalim", "hadi", "haydi",
+    "geldim", "geliyorum", "geliyom", "gelsene", "gidelim", "gidiyorum", "gidiyom", "bekle", "bekleyin", "beklesene",
+    "durun", "yapma", "yapmayin", "bakayim", "baksana", "atsana", "atmayin", "yazsana", "soyle", "boyle", "oyle",
+    "guzel", "guzelmis", "kotu", "hizli", "yavas", "yavasla", "helal", "harika", "efsane", "ayni", "baska",
+    "buyuk", "kucuk", "dogru", "yanlis", "benim", "beni", "bana", "bende", "benden", "senin", "seni", "sana", "sende", "senden",
+    "bizim", "bizi", "sizin", "sizi", "herkes", "kimse", "nerede", "nerde", "nerdesin", "neredesin", "nereli", "nerelisin", "nereye",
+    "nasil", "neden", "niye", "hangi", "hangisi", "kimin", "kimde",
+    "araba", "arabam", "araban", "arabayi", "arac", "araci", "teker", "lastik", "jant", "plaka", "plakayi",
+    "egzoz", "kamber", "basik", "kesici", "makas", "yanla", "yanlayalim", "yaris", "yarisa", "yarisalim", "yarisak",
+    "kapisalim", "kapisak", "basiyor", "basiyo", "bassana", "carpma", "carpmayin", "vurma", "vurmayin",
+    "harita", "haritayi", "trafigi", "sifre", "sifresi", "sifreli", "odada", "odayi", "odadan", "sunucu", "kurdum",
+    "girin", "cikin", "kasiyor", "kasiyo", "donuyor", "donuyo", "oyundan", "hile", "hileci", "banla", "oylama", "kufur",
+    "turkce", "turkiye", "istanbul", "ankara", "izmir", "adana", "bursa", "antalya", "trabzon"
 ];
+
+var kTrPureWordSet = {};
+(function initTrWordSet() {
+    for (var i = 0; i < kTrPureWords.length; i++) kTrPureWordSet[kTrPureWords[i]] = true;
+})();
+
+function hasTurkishMorphology(s) {
+    // Türkçeye özgü fiil/soru çekim ekleri (-iyorum, -miyor, -misin, -madim, -alim/-elim, -mezsin/-mazsin, var mi, yok mu vb.)
+    if (/[a-zğüşıöç]{2,}(?:iyorum|iyorsun|iyoruz|iyorlar|uyorum|uyorsun|uyoruz|uyorlar|miyorum|miyorsun|miyor|miyoruz|muyorum|muyorsun|muyor|misin|musun|misiniz|musunuz|madim|medim|madin|medin|mezsin|mazsin|emezsin|amazsin|yalim|yelim)\b/i.test(s)) {
+        return true;
+    }
+    if (/\b(?:yapalim|gidelim|surelim|deneyelim|bakalim|akalim|kacalim|var\s+mi|yok\s+mu|olur\s+mu|turk\s+var|turk\s+mu|kac\s+bas|cok\s+(?:iyi|guzel|hizli|yavas|kotu|sagol)|oda\s+kur|sifre\s+ne|harita\s+degis|bas\s+gaza|gel\s+buraya|dur\s+bekle|kim\s+var|ne\s+oldu|ne\s+var|iyi\s+oyunlar)\b/i.test(s)) {
+        return true;
+    }
+    return false;
+}
 
 function getChatMgrForTr() {
     var cm = "";
@@ -2603,35 +2633,49 @@ function hasNonLatinScript(txt) {
     return /[\u0400-\u052F\u0530-\u058F\u0590-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF\u0370-\u03FF\u0900-\u0E7F\u10A0-\u10FF\u3040-\u9FFF\uAC00-\uD7AF]/.test(String(txt || ""));
 }
 
+function isTurkishMessage(txt) {
+    var s = String(txt || "").trim();
+    if (!s || hasNonLatinScript(s)) return false;
+
+    // Azerice ə/Ə varsa Türkçe değil Azericedir
+    if (/[\u0259\u018F]/.test(s)) return false;
+    if (/\b(necesen|hardasan|haralisan|qaqas|qaqaş|yaxsi|yaxşı|masin|maşın|xeyr)\b/i.test(s)) return false;
+
+    // 1) Türkçeye özgü ğ, ı, İ, ş harfleri varsa %100 Türkçedir
+    if (/[ğĞıİşŞ]/.test(s)) return true;
+
+    // 2) Avrupa aksanları (ä, ß, é, è, ñ, ł, ż vb.) varsa Türkçe değildir
+    if (/[äÄßéèêëàâùûîïñÑłŁżŻźŹćĆśŚńŃãÃõÕáÁíÍóÓúÚřŘčČšŠžŽđĐăĂșȘțȚ]/.test(s)) return false;
+
+    // 3) ç, ö, ü harfleri varsa: açık Almanca/Fransızca kelimeler yoksa Türkçedir ("çok güzel", "böyle sür" vb.)
+    if (/[çÇöÖüÜ]/.test(s)) {
+        var hasDeFr = /(?:^|\s)(?:schön|schöne|schönes|für|über|können|müssen|würde|bruder|fahren|nicht|ich|du|wir|ça|français|garçon|merci|bonjour|avec|pour)(?=\s|$|[!?.,])/i.test(s);
+        if (!hasDeFr) return true;
+    }
+
+    // 4) Türkçe fiil/soru çekim ekleri varsa Türkçedir
+    if (hasTurkishMorphology(s)) return true;
+
+    // 5) Kelime bazlı hızlı Türkçe sözlük kontrolü (şapkasız mobil Türkçe: "kanka bekle", "sifre ne", "yavas sur")
+    var tokens = s.toLowerCase().split(/[^a-zğüşıöç]+/);
+    var trHits = 0;
+    for (var i = 0; i < tokens.length; i++) {
+        if (tokens[i] && kTrPureWordSet[tokens[i]]) trHits++;
+    }
+    if (trHits > 0) {
+        var hasStrongEn = /\b(the|and|you|are|who|why|how|what|where|when|come|race|nice|good|fast|please|dont|cant|with|from|this|that|privet|pognali|gonku|tachka)\b/i.test(s);
+        if (!hasStrongEn || trHits >= 2) return true;
+    }
+    return false;
+}
+
 function isLikelyForeignMsg(txt) {
     var s = String(txt || "").trim();
     if (!s) return false;
-    // 1 karakter Çince/Japonca/Korece veya Kiril/Arapça/Farsça/Yunanca/Gürcüce/Hintçe -> kesin yabancı!
     if (hasNonLatinScript(s)) return true;
     if (s.length < 2) return false;
-
-    // Azerice (ə/Ə veya q/x ile yaygın Azerice kelimeler) -> çevir!
-    if (/[\u0259\u018F]/.test(s)) return true;
-    if (/\b(salam|necesen|hardasan|haralisan|qaqas|qaqaş|yaxsi|yaxşı|masin|maşın|xeyr|cox|çox)\b/i.test(s)) return true;
-
-    // Avrupa aksanlı karakterler (Almanca ä/ß, Fransızca é/è/ê/à, İspanyolca ñ, Lehçe ł/ż/ć vb.)
-    // NOT: ü, ö (Almanca) ve ç (Fransızca/Portekizce) burada yabancı mesajları ENGELLEMEZ!
-    if (/[äÄßéèêëàâùûîïñÑłŁżŻźŹćĆśŚńŃãÃõÕáÁíÍóÓúÚřŘčČšŠžŽđĐăĂșȘțȚ]/.test(s)) return true;
-
-    // Yalnızca Türkçeye özgü (ğ, ı, İ, ş) varsa ve Azerice q/x/w yoksa Türkçedir
-    if (/[ğĞıİşŞ]/.test(s) && !/[qxwQXW]/.test(s)) return false;
-
-    var low = s.toLowerCase();
-    // Açık yabancı kelimeler varsa kTrPureWords kontrolüne takılmadan çevir
-    var hasObviousForeign = /\b(the|and|you|are|who|why|how|what|where|when|come|race|nice|good|fast|car|bro|pls|plz|dont|cant|with|from|this|that|let|lets|privet|pognali|gonku|tachka|salom|moshina|schön|für|nicht|avec|dans)\b/i.test(low);
-    if (!hasObviousForeign) {
-        for (var i = 0; i < kTrPureWords.length; i++) {
-            var re = new RegExp("(^|[^a-zğüşıöç])" + kTrPureWords[i] + "([^a-zğüşıöç]|$)", "i");
-            if (re.test(low)) return false;
-        }
-    }
-    // En az 2 harfli herhangi bir kelime varsa (hi, go, yo, ok, u ok?, im in, 1v1 go dahil) aday kabul et!
-    return /[a-zA-Z]{2,}/.test(s);
+    if (isTurkishMessage(s)) return false;
+    return /[a-zA-Z\u00C0-\u024F]{2,}/.test(s);
 }
 
 // ⚡ 0 ms Doğrudan Oyun & Araba Argosu Sözlüğü (RU + EN + Translit kısa ifadeler)
@@ -3179,7 +3223,7 @@ function tryDeepLTranslate(prep, sl, tl, onDone, onFail) {
                 if (tr && tr.text) {
                     var det = String(tr.detected_source_language || sl || "auto").toLowerCase();
                     if (sl === "auto" && det === String(tl).toLowerCase().split("-")[0]) {
-                        onFail(0, true); // DeepL yanlışlıkla hedef dil sandıysa Google sl=auto'ya doğrulat!
+                        onDone("", det); // Zaten Türkçe tespit edildi -> çevirme!
                         return;
                     }
                     var cleaned = decodeHtmlEntities(String(tr.text)).trim();
@@ -3451,6 +3495,15 @@ function normAlnumSimple(str) {
     return String(str || "").toLowerCase().replace(/[\s!?.,:;'"()\[\]\-_\/\\]+/g, "");
 }
 
+function normFoldTr(str) {
+    return String(str || "")
+        .replace(/İ/g, "i").replace(/I/g, "i")
+        .toLowerCase()
+        .replace(/ç/g, "c").replace(/ğ/g, "g").replace(/ı/g, "i")
+        .replace(/ö/g, "o").replace(/ş/g, "s").replace(/ü/g, "u")
+        .replace(/[^a-z0-9]+/g, "");
+}
+
 function resetAutoTrPollerState() {
     g_autoTrLastOzaLen = -1;
     g_autoTrLastCm = "";
@@ -3590,15 +3643,21 @@ function handleIncomingChatForAutoTr(rawLine, fromHook) {
     if (!g_autoTrOn || !isLikelyForeignMsg(body)) return;
 
     freeTranslateText(body, "tr", function (translated, srcLang) {
+        var cleanLang = String(srcLang || "auto").toUpperCase().split("-")[0];
+        if (cleanLang === "TR") return; // Kaynak dil Türkçe tespit edildiyse ASLA çevirme!
         if (!translated) {
             // Ağ hatası olduysa tekrar denenebilsin diye kilidi kaldır
             delete g_autoTrSeen[seenKey];
             return;
         }
-        // "BMW" -> "BMW", "ok!" -> "Ok" gibi birebir aynı kalan mesajları gereksiz yere tekrar basma
-        if (normAlnumSimple(translated) === normAlnumSimple(body)) return;
+        // Şapkasız Türkçe ("cok guzel suruyon" -> "Çok güzel sürüyorsun") veya birebir aynı kalan metinleri ASLA basma!
+        var foldBody = normFoldTr(body);
+        var foldTr   = normFoldTr(translated);
+        if (normAlnumSimple(translated) === normAlnumSimple(body) || (foldBody && foldBody === foldTr)) return;
+        if (!hasNonLatinScript(body) && foldBody.length >= 5 && foldTr.length >= 5 && bigramDice(foldBody, foldTr) >= 0.72) {
+            return;
+        }
 
-        var cleanLang = String(srcLang || "auto").toUpperCase().split("-")[0];
         var tag = (cleanLang && cleanLang !== "AUTO") ? (cleanLang + "→TR") : "TR";
         var entry = "[" + tag + "] " + sender + ": " + translated + "  (orj: " + body.substring(0, 45) + ")";
         g_autoTrLog.unshift(entry);
