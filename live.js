@@ -1,13 +1,16 @@
 // ============================================================================
-// FEW1N LIVE OTA SCRIPT (live.js) v6.65 — 🇹🇷 TÜRKÇE MESAJLARI ASLA ÇEVİRME KALKANI (3 KATMANLI KORUMA)
+// FEW1N LIVE OTA SCRIPT (live.js) v6.66 — 🛡️ SEÇİLİ OYUNCU KORUMA KALKANI (99 HAYIR / ATILMASIN)
 // ============================================================================
 
-FEW1N.setMeta("6.65", "🇹🇷 Türkçe Mesajları Çevirmeme Fix: 200+ kelime + Türkçe ek analizi (-iyorum/-miyor/-misin/var mı) + şapkasız harf (cok guzel -> çok güzel) kalkanı");
+FEW1N.setMeta("6.66", "🛡️ Seçili Oyuncuyu Koru (Oylamada 99 HAYIR Bas + Atılmasın — Şeffaf Pencereden Çoklu Seçim) + Aktif Oylamaya Tek Tık 99 HAYIR");
 FEW1N.clearActions();
 
 var g_antiKickOtaOn   = true;
 var g_akTick          = 0;
 var g_akBlockedCnt    = 0;
+var g_vkProtectActors = {};
+var g_vkProtectNicks  = {};
+var g_vkProtectCount  = 0;
 var g_rainbowPaintOn  = false;
 var g_rainbowPlateOn  = false;
 var g_policePaintOn   = false;
@@ -105,7 +108,7 @@ var _origRename   = FEW1N.renameMenuRow;
 var _masterTickReg = false;
 
 function hasAnyActiveLiveJob() {
-    if (g_antiKickOtaOn || g_rainbowPaintOn || g_policePaintOn || g_autoTrOn || g_autoOutTrOn ||
+    if (g_antiKickOtaOn || g_vkProtectCount > 0 || g_rainbowPaintOn || g_policePaintOn || g_autoTrOn || g_autoOutTrOn ||
         g_keepRoomTopOn || g_turboRoomOn || g_sniperOn || g_joinTestRoom !== "" ||
         g_joinLeaveWait > 0 || g_joinRestoreTick > 0 || g_otaOrbitMode > 0 ||
         g_mapUnfreezeUntilMs > 0 || g_pendingMapLoad !== null || g_mapAutoRejoin !== null ||
@@ -4169,71 +4172,253 @@ addBtnIn("ODA", "rpc_start_close", "🎬 Oda Geçiş Ekranı Tetikle (StartClose
 // Katman 1: Sana karşı açılan VoteKick'i <200ms'de yakalayıp tüm odada 0 EVET / 99 HAYIR
 //           olarak iptal eder + lokal hedefi (-999) sıfırlayarak kendini atmanı engeller.
 // Katman 2: Oda sahibi CloseConnection/KickPlayerRPC atarsa 1.5sn içinde aynı odaya geri girer.
+function recountVkProtected() {
+    var cnt = 0;
+    var ak = Object.keys(g_vkProtectActors);
+    for (var i = 0; i < ak.length; i++) if (g_vkProtectActors[ak[i]]) cnt++;
+    var nk = Object.keys(g_vkProtectNicks);
+    for (var j = 0; j < nk.length; j++) if (g_vkProtectNicks[nk[j]]) cnt++;
+    g_vkProtectCount = cnt;
+    syncLiveTickActive();
+}
+
+function isProtectedVkActor(actorNr, myAct) {
+    if (actorNr <= 0) return null;
+    if (g_antiKickOtaOn && myAct > 0 && actorNr === myAct) {
+        return { actor: actorNr, nick: "SEN", isMe: true };
+    }
+    if (g_vkProtectActors[actorNr]) {
+        return { actor: actorNr, nick: String(g_vkProtectActors[actorNr]), isMe: false };
+    }
+    // Oyuncu çık-gir yapıp yeni ActorNumber aldıysa kayıtlı NickName ile otomatik tanı ve koru!
+    if (FEW1N.players && Object.keys(g_vkProtectNicks).length > 0) {
+        try {
+            var pls = FEW1N.players() || [];
+            for (var i = 0; i < pls.length; i++) {
+                var p = pls[i];
+                var pAct = Number(p.actor || 0);
+                if (pAct !== actorNr) continue;
+                var pNick = String(p.nick || p.name || "").trim();
+                var lowN = pNick.toLowerCase();
+                if (lowN && g_vkProtectNicks[lowN]) {
+                    g_vkProtectActors[pAct] = pNick;
+                    recountVkProtected();
+                    return { actor: pAct, nick: pNick, isMe: false };
+                }
+            }
+        } catch (e) {}
+    }
+    return null;
+}
+
+// Aktif VoteKick oylamasına tüm odada 0 EVET / 99 HAYIR basıp Result.Failed (0) ile düşürür!
+function forceCancelVoteKick99No(vk, targetAct, isSelfTarget, labelNick) {
+    if (!vk || targetAct <= 0) return false;
+    var voteId = FEW1N.readInt(vk, 0x54);
+    if (voteId <= 0) voteId = FEW1N.readInt(vk, 0x74);
+    if (voteId <= 0) voteId = 1;
+
+    // 1) Master yetkisini al ki oylamayı tüm oda için HAYIR (Failed) olarak sonlandırabilelim
+    try { if (FEW1N.claimMaster) FEW1N.claimMaster(); } catch (e) {}
+
+    // 2) Kendi HAYIR oyumuzu gönder + tüm odaya 0 EVET / 99 HAYIR tablosunu yayınla
+    try { FEW1N.invoke(vk, "", "VoteKick", "mkx", [false]); } catch (e) {}
+    if (FEW1N.sendRPC) {
+        try {
+            FEW1N.sendRPC(vk, "VoteKickCastRPC", 0, [
+                { t: "i", v: voteId },
+                { t: "b", v: false }
+            ]);
+            FEW1N.sendRPC(vk, "VoteKickStateRPC", 0, [
+                { t: "i", v: voteId },
+                { t: "i", v: targetAct },
+                { t: "i", v: 0 },
+                { t: "i", v: 0 },
+                { t: "i", v: 99 },
+                { t: "i", v: 99 }
+            ]);
+        } catch (e) {}
+    }
+
+    // 3) Sunucu oylama sözlüklerini (pau @ +0x80 HashSet<int>, pav @ +0x88 Dictionary<int,bool>)
+    //    temizleyip 99 gerçek HAYIR (false) oyu doldur -> mla() tüm odaya VoteKickEndRPC(Failed=0) yollar!
+    try {
+        if (FEW1N.readPtr) {
+            var pau = FEW1N.readPtr(vk, 0x80);
+            var pav = FEW1N.readPtr(vk, 0x88);
+            if (pau && String(pau).indexOf("@0x") === 0 && pav && String(pav).indexOf("@0x") === 0) {
+                try { FEW1N.invoke(pau, "System.Collections.Generic", "HashSet`1", "Clear", []); } catch (e) {}
+                try { FEW1N.invoke(pav, "System.Collections.Generic", "Dictionary`2", "Clear", []); } catch (e) {}
+                for (var fk = 10001; fk < 10001 + 99; fk++) {
+                    try { FEW1N.invoke(pau, "System.Collections.Generic", "HashSet`1", "Add", [fk]); } catch (e) {}
+                    try { FEW1N.invoke(pav, "System.Collections.Generic", "Dictionary`2", "set_Item", [fk, false]); } catch (e) {}
+                }
+            }
+        }
+    } catch (e) {}
+
+    // 4) Sayaçları 0 EVET / 99 HAYIR yap ve mla() ile tüm odada "Oylama Başarısız" olarak bitir!
+    FEW1N.writeInt(vk, 0x40, 0);          // paf (yes) = 0
+    FEW1N.writeInt(vk, 0x44, 99);         // pag (no)  = 99
+    FEW1N.writeInt(vk, 0x50, (FEW1N.readInt(vk, 0x50) || 0) + 1); // paj sequence++
+    if (FEW1N.writeBool) FEW1N.writeBool(vk, 0x70, true);
+    FEW1N.writeInt(vk, 0x74, voteId);
+    FEW1N.writeInt(vk, 0x78, targetAct);
+
+    var endTs = FEW1N.readInt(vk, 0x58);
+    if (endTs <= 0) endTs = 30000;
+    try { FEW1N.invoke(vk, "", "VoteKick", "mkz", [endTs]); } catch (e) {}
+    try { FEW1N.invoke(vk, "", "VoteKick", "mla", []); } catch (e) {}
+
+    // 5) Oylama bayraklarını kapat (hedef bizsek kendi cihazımızın bizi atmasını da sıfırla)
+    if (isSelfTarget) {
+        FEW1N.writeInt(vk, 0x3C, -999);
+        FEW1N.writeInt(vk, 0x78, -999);
+    }
+    if (FEW1N.writeBool) {
+        FEW1N.writeBool(vk, 0x38, false);
+        FEW1N.writeBool(vk, 0x70, false);
+    }
+    try { FEW1N.invoke("", "Photon.Pun", "PhotonNetwork", "SendAllOutgoingCommands", []); } catch (e) {}
+
+    g_akBlockedCnt++;
+    FEW1N.log("🛡️ [99 HAYIR KORUMA] " + (labelNick || ("Actor #" + targetAct)) + " için açılan VoteKick 99 HAYIR ile iptal edildi (#" + g_akBlockedCnt + ")!");
+    return true;
+}
+
 function tickAntiKickGuardian() {
-    if (!g_antiKickOtaOn) return;
+    if (!g_antiKickOtaOn && g_vkProtectCount <= 0) return;
     g_akTick++;
 
-    // KATMAN 1: Her 2 tick'te bir (~200ms) VoteKick kontrolü (0 FPS düşüşü)
-    if (g_akTick % 2 === 0 && FEW1N.myActor) {
+    // Her 2 tick'te bir (~200ms) hem SENİ hem KORUMAYA ALDIĞIN OYUNCULARI kontrol et (0 FPS düşüşü)
+    if (g_akTick % 2 === 0) {
         try {
-            var myAct = FEW1N.myActor();
-            if (myAct > 0) {
-                var vk = null;
-                try { vk = FEW1N.invoke("", "", "VoteKick", "kyb", []); } catch (e) {}
-                if (!vk && FEW1N.findObjects) {
-                    var vks = FEW1N.findObjects("", "VoteKick");
-                    if (vks && vks.length > 0) vk = vks[0];
-                }
-                if (vk && FEW1N.isAlive && FEW1N.isAlive(vk)) {
-                    // Oylama bekleme surelerini (60sn/180sn) surekli sifirla ki sen her zaman oylama acabil
+            var myAct = FEW1N.myActor ? FEW1N.myActor() : -1;
+            var vk = getVoteKickInst();
+            if (vk && (!FEW1N.isAlive || FEW1N.isAlive(vk))) {
+                if (g_antiKickOtaOn) {
                     FEW1N.writeFloat(vk, 0x5C, -99999.0);
                     FEW1N.writeFloat(vk, 0x60, -99999.0);
+                }
 
-                    var isAct = (FEW1N.readInt(vk, 0x38) & 0xFF) !== 0;
-                    var srvAct = (FEW1N.readInt(vk, 0x70) & 0xFF) !== 0;
+                var isAct = (FEW1N.readInt(vk, 0x38) & 0xFF) !== 0;
+                var srvAct = (FEW1N.readInt(vk, 0x70) & 0xFF) !== 0;
+                if (isAct || srvAct) {
                     var tgt = FEW1N.readInt(vk, 0x3C);
                     var srvTgt = FEW1N.readInt(vk, 0x78);
-
-                    if ((isAct || srvAct) && (tgt === myAct || srvTgt === myAct)) {
-                        var voteId = FEW1N.readInt(vk, 0x54);
-                        if (voteId <= 0) voteId = FEW1N.readInt(vk, 0x74);
-                        if (voteId <= 0) voteId = 1;
-
-                        // 1) Tüm odada 0 EVET / 99 HAYIR + HAYIR oyu yayınla
-                        if (FEW1N.sendRPC) {
-                            FEW1N.sendRPC(vk, "VoteKickStateRPC", 0, [
-                                { t: "i", v: voteId },
-                                { t: "i", v: myAct },
-                                { t: "i", v: 0 },
-                                { t: "i", v: 0 },
-                                { t: "i", v: 99 },
-                                { t: "i", v: 99 }
-                            ]);
-                            FEW1N.sendRPC(vk, "VoteKickCastRPC", 0, [
-                                { t: "i", v: voteId },
-                                { t: "b", v: false }
-                            ]);
-                        }
-                        // 2) Lokal hedefi (-999) ve aktiflik bayrağını sıfırla -> cihazın ASLA kendini atmaz!
-                        FEW1N.writeInt(vk, 0x40, 0);     // yes = 0
-                        FEW1N.writeInt(vk, 0x44, 99);    // no = 99
-                        FEW1N.writeInt(vk, 0x3C, -999);  // target != myActor
-                        FEW1N.writeInt(vk, 0x78, -999);  // srvTarget != myActor
-                        if (FEW1N.writeBool) {
-                            FEW1N.writeBool(vk, 0x38, false);
-                            FEW1N.writeBool(vk, 0x70, false);
-                        }
-                        // 3) Oyun içi HAYIR oyu + Failed sonlandırma + Master talep et
-                        try { FEW1N.invoke(vk, "", "VoteKick", "mkx", [false]); } catch (e) {}
-                        try { if (FEW1N.claimMaster) FEW1N.claimMaster(); } catch (e) {}
-                        try { FEW1N.invoke(vk, "", "VoteKick", "mla", []); } catch (e) {}
-
-                        g_akBlockedCnt++;
-                        FEW1N.log("🛡️ [SÜPER ANTİ-KICK] Sana açılan VoteKick iptal edildi (#" + g_akBlockedCnt + ")!");
+                    var activeTgt = (tgt > 0) ? tgt : srvTgt;
+                    var hit = isProtectedVkActor(activeTgt, myAct);
+                    if (!hit && srvTgt > 0 && srvTgt !== activeTgt) {
+                        hit = isProtectedVkActor(srvTgt, myAct);
+                    }
+                    if (hit) {
+                        forceCancelVoteKick99No(vk, hit.actor, hit.isMe, hit.nick);
                     }
                 }
             }
         } catch (e) {}
+    }
+}
+
+function openVkProtectPicker() {
+    var pls = FEW1N.players ? (FEW1N.players() || []) : [];
+    if (!pls || pls.length === 0) {
+        var curNames = Object.keys(g_vkProtectNicks);
+        if (curNames.length > 0) {
+            g_vkProtectActors = {};
+            g_vkProtectNicks = {};
+            recountVkProtected();
+            FEW1N.alert("🧹 Koruma Listesi Temizlendi", "Odada başka oyuncu yok; önceki koruma listesi sıfırlandı.");
+        } else {
+            FEW1N.alert("⚠️ Oyuncu Yok", "Korumaya almak için önce içinde başka oyuncuların olduğu bir odaya gir.");
+        }
+        return;
+    }
+
+    if (FEW1N.pickList) {
+        var items = [];
+        var acts = [];
+        for (var i = 0; i < pls.length; i++) {
+            (function (p) {
+                var act = Number(p.actor || 0);
+                var nm = String(p.nick || p.name || ("Oyuncu #" + act)).trim();
+                var low = nm.toLowerCase();
+                var isOn = !!(g_vkProtectActors[act] || (low && g_vkProtectNicks[low]));
+                items.push({
+                    title: (isOn ? "🛡️ KORUNUYOR: " : "☆ Koru (99 HAYIR): ") + nm + "  (#" + act + ")",
+                    color: isOn ? "green" : "white"
+                });
+                acts.push(function () {
+                    if (isOn) {
+                        delete g_vkProtectActors[act];
+                        if (low) delete g_vkProtectNicks[low];
+                        FEW1N.log("☆ VoteKick koruması kaldırıldı: " + nm);
+                    } else {
+                        g_vkProtectActors[act] = nm;
+                        if (low) g_vkProtectNicks[low] = nm;
+                        FEW1N.log("🛡️ VoteKick korumasına alındı (99 HAYIR): " + nm + " (#" + act + ")");
+                        // Şu an bu kişiye açık bir oylama varsa anında 99 HAYIR bas!
+                        var vkNow = getVoteKickInst();
+                        if (vkNow) {
+                            var t1 = FEW1N.readInt(vkNow, 0x3C);
+                            var t2 = FEW1N.readInt(vkNow, 0x78);
+                            if (t1 === act || t2 === act) forceCancelVoteKick99No(vkNow, act, false, nm);
+                        }
+                    }
+                    recountVkProtected();
+                    // Çoklu seçim için pencereyi güncel durumla tekrar aç!
+                    openVkProtectPicker();
+                });
+            })(pls[i]);
+        }
+
+        items.push({ title: "🛡️ Odadaki HERKESİ Korumaya Al (Kimse Atılmasın)", color: "gold" });
+        acts.push(function () {
+            for (var k = 0; k < pls.length; k++) {
+                var a = Number(pls[k].actor || 0);
+                var n = String(pls[k].nick || pls[k].name || ("Oyuncu #" + a)).trim();
+                if (a > 0) g_vkProtectActors[a] = n;
+                if (n) g_vkProtectNicks[n.toLowerCase()] = n;
+            }
+            recountVkProtected();
+            openVkProtectPicker();
+        });
+
+        if (g_vkProtectCount > 0) {
+            items.push({ title: "🧹 Tüm Korumaları Temizle", color: "red" });
+            acts.push(function () {
+                g_vkProtectActors = {};
+                g_vkProtectNicks = {};
+                recountVkProtected();
+                openVkProtectPicker();
+            });
+        }
+
+        var protCnt = Object.keys(g_vkProtectActors).length;
+        FEW1N.pickList("🛡️ Oylama Koruması — Seç (" + protCnt + " Kişi Korunuyor)", items, function (idx) {
+            var k = Number(idx);
+            if (!isNaN(k) && k >= 0 && k < acts.length && acts[k]) acts[k]();
+        });
+        return;
+    }
+
+    // Eski dylib yedeği: pickPlayer
+    if (FEW1N.pickPlayer) {
+        FEW1N.pickPlayer("🛡️ Kimi Oylamadan Koruyacaksın? (Tekrar Seç = Kaldır)", function (act, nm) {
+            var cleanNm = String(nm || ("Oyuncu #" + act)).trim();
+            var low = cleanNm.toLowerCase();
+            if (g_vkProtectActors[act] || (low && g_vkProtectNicks[low])) {
+                delete g_vkProtectActors[act];
+                if (low) delete g_vkProtectNicks[low];
+                recountVkProtected();
+                FEW1N.alert("☆ Koruma Kaldırıldı", cleanNm + " artık VoteKick korumasında değil.");
+            } else {
+                g_vkProtectActors[act] = cleanNm;
+                if (low) g_vkProtectNicks[low] = cleanNm;
+                recountVkProtected();
+                FEW1N.alert("🛡️ Oyuncu Korumaya Alındı!", cleanNm + " için oylama açılırsa otomatik 99 HAYIR basılıp iptal edilecek!");
+            }
+        });
     }
 }
 
@@ -4248,6 +4433,29 @@ if (_origAddTog || _origAddTogIn) {
     });
     if (_akCur !== undefined) g_antiKickOtaOn = !!_akCur;
 }
+
+addBtnIn("🛡️", "vk_protect_players_picker", "🛡️ Oyuncu Koru — Atılmasın / Oto 99 HAYIR (Kişi Seç)", "green", function () {
+    openVkProtectPicker();
+});
+
+addBtnIn("🛡️", "vk_instant_99_no_now", "❌ Şu Anki Aktif Oylamaya 99 HAYIR Bas (Oylamayı Düşür)", "cyan", function () {
+    var vk = getVoteKickInst();
+    if (!vk) {
+        FEW1N.alert("⚠️ Oylama Yok", "VoteKick nesnesi bulunamadı (aktif bir odada olmalısın).");
+        return;
+    }
+    var isAct = (FEW1N.readInt(vk, 0x38) & 0xFF) !== 0;
+    var srvAct = (FEW1N.readInt(vk, 0x70) & 0xFF) !== 0;
+    var tgt = FEW1N.readInt(vk, 0x3C);
+    if (tgt <= 0) tgt = FEW1N.readInt(vk, 0x78);
+    if ((!isAct && !srvAct) || tgt <= 0) {
+        FEW1N.alert("ℹ️ Aktif Oylama Yok", "Şu an odada açık bir atma oylaması yok.\n\nÖnceden korumaya almak için üstteki '🛡️ Oyuncu Koru — Atılmasın' butonundan kişi seçebilirsin.");
+        return;
+    }
+    var myAct = FEW1N.myActor ? FEW1N.myActor() : -1;
+    forceCancelVoteKick99No(vk, tgt, (myAct > 0 && tgt === myAct), "Actor #" + tgt);
+    FEW1N.alert("🛡️ 99 HAYIR Basıldı!", "Aktif oylamaya 0 EVET / 99 HAYIR basıldı ve oylama iptal edildi!");
+});
 
 // ============================================================================
 // v6.15 #2: 60Hz ULTRA-AKICI PHOTON SYNC & ANTI-RUBBERBAND (SendRate/CarPhotonSync/SmoothSyncRCC)
